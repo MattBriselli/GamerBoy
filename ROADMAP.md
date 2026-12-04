@@ -2,20 +2,21 @@
 
 Living backlog. Agents: surface the open items here at the end of each GamerBoy session so nothing gets dropped.
 
-## 🚀 Launch: GamerBoy Solitaire (Android first)
+## 🚀 Launch: GamerBoy Solitaire (Android first — Ad-Free v1.0)
 - [x] Google Play Console account paid ($25, 2026-11-27 — logged in God Mode ledger)
-- [x] Expo account + `eas init` (project `@matt-breezy/gamerboy`)
-- [x] First production Android build (`.aab`, versionCode 2, test ads)
+- [x] Expo account + `eas init` (moved to `@eatbrandbite/gamerboy` after lockout from `matt-breezy`)
+- [x] Ad-free v1.0 stripped cleanly on `main` (AdMob code preserved on branch `feature/admob-monetization`)
 - [x] Feature graphic (`apps/solitaire/store/feature-graphic.png`)
 - [x] Phone screenshots (`apps/solitaire/store/screenshots/`)
+- [ ] Ad-free production Android build (`.aab`) under `@eatbrandbite/gamerboy`
 - [ ] Google identity verification approved (+ Android device verification in Play Console app)
 - [ ] Recruit 12 closed-test testers (Gmail addresses)
-- [ ] Create app in Play Console, fill listing / content rating / Data Safety / ads declaration
+- [ ] Create app in Play Console, fill listing / content rating / Data Safety (No data collected, No ads)
 - [ ] Upload `.aab` to Closed testing, invite testers → start 14-day clock
 - [ ] Apply for production access after 14 days
 - [ ] Decide feature graphic tagline ("Every deal winnable" vs. "Winnable deals on demand")
 
-## 💰 Monetization (AdMob)
+## 💰 Monetization (AdMob — Preserved on `feature/admob-monetization` for v1.1+)
 - [x] Create AdMob account (publisher `pub-9445578878788319`) — payments/tax profile still to confirm
 - [x] Add Solitaire (Android) as unpublished app (`ca-app-pub-9445578878788319~1228453500`); create banner, interstitial, rewarded units
 - [x] Android banner live via EAS env `EXPO_PUBLIC_ADMOB_ANDROID_BANNER_ID` (`…/8260444915`); real Android App ID in `app.json`

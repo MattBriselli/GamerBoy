@@ -15,15 +15,9 @@ import {
   triggerSuccessHaptic,
   triggerWarningHaptic,
 } from '@gamerboy/core';
-import {
-  AdBanner,
-  useCappedInterstitial,
-  useRewardedAd,
-} from '@gamerboy/monetization';
 import { BottomToolbar } from '../components/BottomToolbar';
 import { GameBoard } from '../components/GameBoard';
 import { formatDuration, TopHud } from '../components/TopHud';
-import { SOLITAIRE_AD_UNITS } from '../config/ads';
 import {
   canAutoComplete,
   drawOrRecycleStock,
@@ -32,7 +26,6 @@ import {
   findSmartMoveForLocation,
   getMovingCards,
   HintSuggestion,
-  rescueShuffleStock,
   stepAutoComplete,
   undoMove,
 } from '../engine/klondike';
@@ -145,43 +138,13 @@ export function GameScreen({
 
   const autoCompleteReady = useMemo(() => canAutoComplete(game), [game]);
 
-  const { maybeShowBetweenDeals } = useCappedInterstitial(SOLITAIRE_AD_UNITS, {
-    dealsPerAd: 3,
-    minIntervalMs: 90_000,
-  });
-  const rewardedAd = useRewardedAd(SOLITAIRE_AD_UNITS);
-
-  const canRescueStock = !game.isWon && game.stock.length + game.waste.length >= 2;
-
-  const triggerFreshDeal = async (
-    dealFactory: () => GameState,
-    allowInterstitial: boolean = true
-  ) => {
+  const triggerFreshDeal = (dealFactory: () => GameState) => {
     setDealMenuVisible(false);
     setIsAutoCompleting(false);
     setActiveHint(null);
     setElevatedIds(EMPTY_SET);
-    if (allowInterstitial && (game.isWon || game.moves >= 6)) {
-      await maybeShowBetweenDeals();
-    }
     const fresh = dealFactory();
     setLiveSeconds(fresh.elapsedSeconds);
-  };
-
-  const handleRewardedShuffleRescue = async () => {
-    if (!canRescueStock || rewardedAd.isShowing) return;
-    setDealMenuVisible(false);
-    await rewardedAd.showRewarded(() => {
-      const cur = latestGameRef.current;
-      const rescued = rescueShuffleStock(cur);
-      if (rescued !== cur) {
-        triggerSuccessHaptic(hapticsEnabled);
-        onUpdateGame(() => ({
-          ...rescued,
-          elapsedSeconds: liveSecondsRef.current,
-        }));
-      }
-    });
   };
 
   const handleElevateIds = useCallback((ids: string[]) => {
@@ -369,14 +332,6 @@ export function GameScreen({
           onUndoPress={handleUndo}
           onAutoCompletePress={() => setIsAutoCompleting(true)}
         />
-
-        {/* Safe-Area Docked Gameplay Banner (visually separated below toolbar) */}
-        <AdBanner
-          config={SOLITAIRE_AD_UNITS}
-          theme={theme}
-          placement="gameplay"
-          compact
-        />
       </SafeAreaView>
 
       {/* New Deal Action Sheet */}
@@ -429,7 +384,7 @@ export function GameScreen({
             </Pressable>
 
             <Pressable
-              onPress={() => triggerFreshDeal(onReplayCurrentSeed, false)}
+              onPress={() => triggerFreshDeal(onReplayCurrentSeed)}
               style={[
                 styles.sheetOptionBtn,
                 { backgroundColor: theme.surface, borderColor: theme.surfaceBorder },
@@ -439,24 +394,6 @@ export function GameScreen({
                 ↻ Restart Current Board
               </Text>
             </Pressable>
-
-            {canRescueStock && rewardedAd.isReady && (
-              <Pressable
-                onPress={handleRewardedShuffleRescue}
-                disabled={rewardedAd.isShowing}
-                style={[
-                  styles.sheetOptionBtn,
-                  {
-                    backgroundColor: theme.accentSoft,
-                    borderColor: theme.accent,
-                  },
-                ]}
-              >
-                <Text style={[styles.sheetOptionText, { color: theme.accent }]}>
-                  🎬 Watch Ad → Shuffle Stock &amp; Rescue
-                </Text>
-              </Pressable>
-            )}
 
             <Pressable
               onPress={() => setDealMenuVisible(false)}
@@ -470,7 +407,7 @@ export function GameScreen({
         </Pressable>
       </Modal>
 
-      {/* Victory Summary Modal (includes Non-Gameplay AdMob Banner) */}
+      {/* Victory Summary Modal */}
       <Modal
         visible={game.isWon}
         transparent
@@ -562,14 +499,6 @@ export function GameScreen({
                 Back to Main Menu
               </Text>
             </Pressable>
-
-            <View style={{ width: '100%', marginTop: 14 }}>
-              <AdBanner
-                config={SOLITAIRE_AD_UNITS}
-                theme={theme}
-                placement="victory"
-              />
-            </View>
           </View>
         </View>
       </Modal>

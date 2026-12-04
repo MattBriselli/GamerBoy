@@ -6,11 +6,6 @@
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
-    "splash": {
-      "image": "./assets/splash-icon.png",
-      "resizeMode": "contain",
-      "backgroundColor": "#0C4A31"
-    },
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.gamerboy.solitaire",
@@ -26,36 +21,26 @@
         "backgroundColor": "#0C4A31",
         "foregroundImage": "./assets/android-icon-foreground.png"
       },
-      "predictiveBackGestureEnabled": false,
-      "permissions": [
-        "com.google.android.gms.permission.AD_ID"
-      ]
+      "predictiveBackGestureEnabled": false
     },
     "web": {
       "favicon": "./assets/favicon.png"
     },
     "plugins": [
       [
-        "expo-tracking-transparency",
+        "expo-splash-screen",
         {
-          "userTrackingPermission": "This identifier will be used to deliver relevant, non-intrusive banner ads that keep GamerBoy Solitaire free to play."
-        }
-      ],
-      [
-        "react-native-google-mobile-ads",
-        {
-          "androidAppId": "ca-app-pub-9445578878788319~1228453500",
-          "iosAppId": "ca-app-pub-3940256099942544~1458002511",
-          "delayAppMeasurementInit": true,
-          "userTrackingUsageDescription": "This identifier will be used to deliver relevant, non-intrusive banner ads that keep GamerBoy Solitaire free to play."
+          "image": "./assets/splash-icon.png",
+          "resizeMode": "contain",
+          "backgroundColor": "#0C4A31"
         }
       ]
     ],
     "extra": {
       "eas": {
-        "projectId": "a2159505-a8f5-4301-a129-3a0950de12cd"
+        "projectId": "69f0e4f5-a912-43ae-a31e-771224e596c5"
       }
     },
-    "owner": "matt-breezy"
+    "owner": "eatbrandbite"
   }
 }
