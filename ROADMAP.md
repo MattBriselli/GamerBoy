@@ -8,7 +8,7 @@ Living backlog. Agents: surface the open items here at the end of each GamerBoy 
 - [x] Ad-free v1.0 stripped cleanly on `main` (AdMob code preserved on branch `feature/admob-monetization`)
 - [x] Feature graphic (`apps/solitaire/store/feature-graphic.png`)
 - [x] Phone screenshots (`apps/solitaire/store/screenshots/`)
-- [ ] Ad-free production Android build (`.aab`) under `@eatbrandbite/gamerboy`
+- [x] Ad-free production Android build (`.aab`) under `@eatbrandbite/gamerboy` (`ObWsB4roEH2KSf61jjHNQSNiYLNHP3rX5q57oO5NfXo.aab`)
 - [ ] Google identity verification approved (+ Android device verification in Play Console app)
 - [ ] Recruit 12 closed-test testers (Gmail addresses)
 - [ ] Create app in Play Console, fill listing / content rating / Data Safety (No data collected, No ads)
