@@ -28,9 +28,10 @@ Living backlog. Agents: surface the open items here at the end of each GamerBoy 
 - [ ] After Play listing is live: link app to store in AdMob
 - [ ] GDPR/UK consent message in AdMob Privacy & messaging
 
-## 🍎 iOS (later — after Android ad data looks good)
-- [ ] Apple Developer Program ($99/yr) — log in God Mode ledger when paid
-- [ ] iOS build + App Store Connect listing + TestFlight
+## 🍎 iOS (In Progress)
+- [ ] Apple Developer Program ($99/yr) — log exact email receipt amount in God Mode ledger
+- [x] iOS App Store screenshots (`apps/solitaire/store/screenshots/ios-iphone/` 1320×2868 & `ios-ipad/` 2064×2752)
+- [ ] iOS build + App Store Connect listing + submission
 
 ## ✨ Solitaire features
 - [ ] Achievements / win-streak badges
