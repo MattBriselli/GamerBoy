@@ -1,8 +1,12 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-import { randomSeed, THEMES, ThemeId } from '@gamerboy/core';
+import { randomSeed, resolveTheme, THEMES, ThemeId } from '@gamerboy/core';
+import {
+  AchievementDef,
+  evaluateAchievements,
+} from './src/engine/achievements';
 import { dealKlondike } from './src/engine/klondike';
 import { generateWinningSeed, getDailyWinningSeed } from './src/engine/solver';
 import { DealType, DrawMode, GameState } from './src/engine/types';
@@ -32,13 +36,23 @@ export default function App() {
   const [stats, setStats] = useState<PlayerStats>(DEFAULT_STATS);
   const [activeGame, setActiveGame] = useState<GameState | null>(null);
   const [statsModalVisible, setStatsModalVisible] = useState(false);
+  const [newlyUnlockedBadges, setNewlyUnlockedBadges] = useState<AchievementDef[]>([]);
 
   // Hydrate persisted state on cold boot
   useEffect(() => {
     Promise.all([loadSettings(), loadStats(), loadActiveGame()])
       .then(([loadedSettings, loadedStats, loadedGame]) => {
+        // Backfill achievements for returning players with existing stats
+        const { unlockedIds } = evaluateAchievements(loadedStats);
+        const reconciledStats: PlayerStats =
+          unlockedIds.length !== loadedStats.unlockedAchievements.length
+            ? { ...loadedStats, unlockedAchievements: unlockedIds }
+            : loadedStats;
+        if (reconciledStats !== loadedStats) {
+          saveStats(reconciledStats);
+        }
         setSettings(loadedSettings);
-        setStats(loadedStats);
+        setStats(reconciledStats);
         setActiveGame(loadedGame);
       })
       .finally(() => setHydrated(true));
@@ -53,7 +67,10 @@ export default function App() {
     return () => clearTimeout(t);
   }, [activeGame, hydrated]);
 
-  const theme = THEMES[settings.themeId] ?? THEMES.emerald;
+  const theme = useMemo(
+    () => resolveTheme(settings.themeId, settings.cardBackId),
+    [settings.themeId, settings.cardBackId]
+  );
 
   const updateSettings = useCallback((partial: Partial<UserSettings>) => {
     setSettings((prev) => {
@@ -106,6 +123,7 @@ export default function App() {
         dailyDate,
       });
 
+      setNewlyUnlockedBadges([]);
       setActiveGame(freshGame);
       recordNewDealStarted(seed, abandonedActiveGame);
       setRoute('game');
@@ -131,9 +149,11 @@ export default function App() {
           ? [...prev.completedDailyDates, finalGame.dailyDate].sort()
           : prev.completedDailyDates;
 
-      const next: PlayerStats = {
+      const candidate: PlayerStats = {
         ...prev,
         gamesWon: prev.gamesWon + 1,
+        draw3Wins:
+          (prev.draw3Wins ?? 0) + (finalGame.drawMode === 3 ? 1 : 0),
         currentStreak: newStreak,
         bestStreak: Math.max(prev.bestStreak, newStreak),
         highScore: Math.max(prev.highScore, finalGame.score),
@@ -147,12 +167,26 @@ export default function App() {
             : Math.min(prev.fewestMoves, finalGame.moves),
         completedDailyDates,
       };
+
+      const { unlockedIds, newlyUnlocked } = evaluateAchievements(
+        candidate,
+        finalGame
+      );
+      if (newlyUnlocked.length > 0) {
+        setNewlyUnlockedBadges(newlyUnlocked);
+      }
+
+      const next: PlayerStats = {
+        ...candidate,
+        unlockedAchievements: unlockedIds,
+      };
       saveStats(next);
       return next;
     });
   }, []);
 
   const handleResetStats = useCallback(() => {
+    setNewlyUnlockedBadges([]);
     setStats(DEFAULT_STATS);
     saveStats(DEFAULT_STATS);
   }, []);
@@ -208,11 +242,13 @@ export default function App() {
           theme={theme}
           hapticsEnabled={settings.hapticsEnabled}
           highScore={stats.highScore}
+          newlyUnlockedBadges={newlyUnlockedBadges}
           isPaused={statsModalVisible}
           onUpdateGame={handleUpdateGame}
           onGameWon={handleGameWon}
           onNewWinningDeal={() => startDeal('winning')}
           onNewStandardDeal={() => startDeal('standard')}
+          onPlayCustomSeed={(seed: number) => startDeal('standard', seed)}
           onReplayCurrentSeed={() =>
             startDeal(activeGame.dealType, activeGame.seed, activeGame.dailyDate)
           }

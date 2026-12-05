@@ -35,9 +35,10 @@ Living backlog. Agents: surface the open items here at the end of each GamerBoy 
 - [ ] Apple App Review approval → live at `https://apps.apple.com/app/id6843199668`
 
 ## ✨ Solitaire features
-- [ ] Achievements / win-streak badges
-- [ ] Daily streak reminders (local notifications)
-- [ ] More card backs & felts (rewarded-ad unlocks)
+- [x] Achievements / win-streak badges (10 badges + victory unlock pills + Stats gallery)
+- [x] More card backs & felts (6 table felts + 6 selectable card backs)
+- [x] Shareable win result + Play Custom Seed # (friends can race the exact same seed)
+- [ ] Daily streak reminders (local notifications via `expo-notifications`)
 - [ ] Same-Seed Race multiplayer (needs `@gamerboy/multiplayer` transport)
 
 ## 🃏 New games (each its own app, reusing packages)
@@ -50,5 +51,6 @@ Living backlog. Agents: surface the open items here at the end of each GamerBoy 
 - [ ] `@gamerboy/multiplayer` transport implementation (Cloudflare Durable Objects)
 - [ ] Revenue connector: AdMob → God Mode ledger income
 
-## 📣 Portfolio
-- [ ] Showcase GamerBoy on the Personal Website (`index.html`, `llms.txt`, `resume.json`)
+## 📣 Portfolio & Discovery
+- [x] Showcase GamerBoy on the Personal Website (`index.html`, `llms.txt`, `resume.json`) with App Store link
+- [ ] Build dedicated landing page / ASO & launch distribution (Reddit, HN, indie communities, in-app review prompt)

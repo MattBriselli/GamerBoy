@@ -2,9 +2,12 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AppState,
   Modal,
+  Platform,
   Pressable,
+  Share,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -19,6 +22,7 @@ import {
 import { BottomToolbar } from '../components/BottomToolbar';
 import { GameBoard } from '../components/GameBoard';
 import { formatDuration, TopHud } from '../components/TopHud';
+import { AchievementDef } from '../engine/achievements';
 import {
   canAutoComplete,
   drawOrRecycleStock,
@@ -32,16 +36,20 @@ import {
 } from '../engine/klondike';
 import { GameState, PileLocation } from '../engine/types';
 
+const APP_STORE_URL = 'https://apps.apple.com/app/id6843199668';
+
 export interface GameScreenProps {
   game: GameState;
   theme: AppTheme;
   hapticsEnabled: boolean;
   highScore: number;
+  newlyUnlockedBadges?: AchievementDef[];
   isPaused?: boolean;
   onUpdateGame: (updater: (prev: GameState) => GameState) => void;
   onGameWon: (finalGame: GameState) => void;
   onNewWinningDeal: () => GameState;
   onNewStandardDeal: () => GameState;
+  onPlayCustomSeed: (seed: number) => GameState;
   onReplayCurrentSeed: () => GameState;
   onBackToMenu: () => void;
   onOpenStats: () => void;
@@ -54,11 +62,13 @@ export function GameScreen({
   theme,
   hapticsEnabled,
   highScore,
+  newlyUnlockedBadges = [],
   isPaused = false,
   onUpdateGame,
   onGameWon,
   onNewWinningDeal,
   onNewStandardDeal,
+  onPlayCustomSeed,
   onReplayCurrentSeed,
   onBackToMenu,
   onOpenStats,
@@ -66,6 +76,8 @@ export function GameScreen({
   const [activeHint, setActiveHint] = useState<HintSuggestion | null>(null);
   const [isAutoCompleting, setIsAutoCompleting] = useState(false);
   const [dealMenuVisible, setDealMenuVisible] = useState(false);
+  const [seedInput, setSeedInput] = useState('');
+  const [shareFeedback, setShareFeedback] = useState(false);
   const [elevatedIds, setElevatedIds] = useState<ReadonlySet<string>>(EMPTY_SET);
   const [liveSeconds, setLiveSeconds] = useState(game.elapsedSeconds);
   const [isAppActive, setIsAppActive] = useState(AppState.currentState === 'active');
@@ -88,6 +100,7 @@ export function GameScreen({
     if (game.isWon && wonReportedSeedRef.current !== winKey) {
       wonReportedSeedRef.current = winKey;
       setIsAutoCompleting(false);
+      setShareFeedback(false);
       triggerSuccessHaptic(hapticsEnabled);
       onGameWon({ ...game, elapsedSeconds: liveSecondsRef.current });
     }
@@ -314,6 +327,41 @@ export function GameScreen({
     onBackToMenu();
   };
 
+  const handlePlayCustomSeedSubmit = () => {
+    const parsed = parseInt(seedInput.replace(/[^0-9]/g, ''), 10);
+    if (!Number.isFinite(parsed) || parsed <= 0) return;
+    setSeedInput('');
+    triggerFreshDeal(() => onPlayCustomSeed(parsed));
+  };
+
+  const handleShareResult = async () => {
+    const label =
+      game.dealType === 'daily' && game.dailyDate
+        ? `Daily Challenge ${game.dailyDate}`
+        : `Deal #${game.seed}`;
+    const message = [
+      `🃏 GamerBoy Solitaire — ${label} (Draw ${game.drawMode})`,
+      `🏆 Score: ${game.score} • ⏱ ${formatDuration(liveSeconds)} • ${game.moves} moves`,
+      `Can you beat my time on Seed #${game.seed}?`,
+      APP_STORE_URL,
+    ].join('\n');
+
+    try {
+      if (
+        Platform.OS === 'web' &&
+        typeof navigator !== 'undefined' &&
+        navigator.clipboard
+      ) {
+        await navigator.clipboard.writeText(message);
+        setShareFeedback(true);
+        return;
+      }
+      await Share.share({ message });
+    } catch {
+      // User dismissed share sheet or clipboard unavailable
+    }
+  };
+
   const isNewHighScore = game.isWon && game.score >= highScore && game.score > 0;
 
   return (
@@ -418,6 +466,41 @@ export function GameScreen({
               </Text>
             </Pressable>
 
+            {/* Race a Friend's Seed # */}
+            <View style={styles.seedRow}>
+              <TextInput
+                value={seedInput}
+                onChangeText={setSeedInput}
+                placeholder="Enter Seed # (e.g. 10027)"
+                placeholderTextColor={theme.textMuted}
+                keyboardType="number-pad"
+                returnKeyType="go"
+                onSubmitEditing={handlePlayCustomSeedSubmit}
+                style={[
+                  styles.seedInput,
+                  {
+                    backgroundColor: theme.surface,
+                    borderColor: theme.surfaceBorder,
+                    color: theme.textPrimary,
+                  },
+                ]}
+              />
+              <Pressable
+                onPress={handlePlayCustomSeedSubmit}
+                style={[
+                  styles.seedGoBtn,
+                  {
+                    backgroundColor: theme.accentSoft,
+                    borderColor: theme.accent,
+                  },
+                ]}
+              >
+                <Text style={[styles.seedGoText, { color: theme.accent }]}>
+                  Play
+                </Text>
+              </Pressable>
+            </View>
+
             <Pressable
               onPress={() => setDealMenuVisible(false)}
               style={styles.sheetCancelBtn}
@@ -463,6 +546,27 @@ export function GameScreen({
               </View>
             )}
 
+            {newlyUnlockedBadges.length > 0 && (
+              <View style={styles.unlockedWrap}>
+                {newlyUnlockedBadges.map((badge) => (
+                  <View
+                    key={badge.id}
+                    style={[
+                      styles.unlockedPill,
+                      {
+                        backgroundColor: theme.accentSoft,
+                        borderColor: theme.accent,
+                      },
+                    ]}
+                  >
+                    <Text style={[styles.unlockedText, { color: theme.accent }]}>
+                      {badge.icon} {badge.title} Unlocked!
+                    </Text>
+                  </View>
+                ))}
+              </View>
+            )}
+
             <View
               style={[
                 styles.victoryStatsRow,
@@ -504,6 +608,24 @@ export function GameScreen({
             >
               <Text style={[styles.sheetPrimaryText, { color: theme.accentText }]}>
                 ✦ Play Next Winning Deal
+              </Text>
+            </Pressable>
+
+            <Pressable
+              onPress={handleShareResult}
+              style={[
+                styles.sheetOptionBtn,
+                {
+                  backgroundColor: theme.accentSoft,
+                  borderColor: theme.accent,
+                  width: '100%',
+                },
+              ]}
+            >
+              <Text style={[styles.sheetOptionText, { color: theme.accent }]}>
+                {shareFeedback
+                  ? '✓ Result Copied to Clipboard!'
+                  : `↗ Share Seed #${game.seed} Challenge`}
               </Text>
             </Pressable>
 
@@ -580,6 +702,31 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '700',
   },
+  seedRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginTop: 2,
+  },
+  seedInput: {
+    flex: 1,
+    borderWidth: 1,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  seedGoBtn: {
+    borderWidth: 1,
+    borderRadius: 12,
+    paddingHorizontal: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  seedGoText: {
+    fontSize: 13,
+    fontWeight: '800',
+  },
   sheetCancelBtn: {
     paddingVertical: 8,
     alignItems: 'center',
@@ -613,6 +760,22 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: '800',
     letterSpacing: 0.8,
+  },
+  unlockedWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  unlockedPill: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999,
+    borderWidth: 1,
+  },
+  unlockedText: {
+    fontSize: 11,
+    fontWeight: '800',
   },
   victoryStatsRow: {
     width: '100%',

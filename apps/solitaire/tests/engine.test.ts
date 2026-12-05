@@ -1,3 +1,4 @@
+import { AchievementStats, evaluateAchievements } from '../src/engine/achievements';
 import {
   canAutoComplete,
   createOrderedDeck,
@@ -14,6 +15,11 @@ import {
   VERIFIED_WINNING_SEEDS,
 } from '../src/engine/solver';
 import { Card, GameState } from '../src/engine/types';
+import {
+  CARD_BACK_LIST,
+  resolveTheme,
+  THEME_LIST,
+} from '../../../packages/core/src/themes';
 
 function expect(condition: boolean, message: string): void {
   if (!condition) {
@@ -193,6 +199,56 @@ runTest('Rewarded rescueShuffleStock preserves all cards and supports Undo', () 
   const undone = undoMove(rescued);
   expect(undone.waste.length === 6, 'undo restores pre-rescue waste');
   expect(undone.stock.length === 18, 'undo restores pre-rescue stock');
+});
+
+runTest('Achievements unlock cleanly on milestones and never double-fire', () => {
+  const baseStats: AchievementStats = {
+    gamesWon: 1,
+    draw3Wins: 1,
+    bestStreak: 3,
+    highScore: 640,
+    bestTimeSeconds: 95,
+    fewestMoves: 88,
+    completedDailyDates: ['2026-12-04'],
+    unlockedAchievements: [],
+  };
+  const wonGame: GameState = {
+    ...dealKlondike({ seed: 10027, drawMode: 3, dealType: 'daily', dailyDate: '2026-12-04' }),
+    isWon: true,
+    score: 640,
+    moves: 88,
+    elapsedSeconds: 95,
+  };
+
+  const firstEval = evaluateAchievements(baseStats, wonGame);
+  expect(firstEval.newlyUnlocked.length === 7, `expected 7 newly unlocked badges, got ${firstEval.newlyUnlocked.length}`);
+  expect(firstEval.unlockedIds.includes('first_win'), 'first_win unlocked');
+  expect(firstEval.unlockedIds.includes('streak_3'), 'streak_3 unlocked');
+  expect(firstEval.unlockedIds.includes('speed_demon'), 'speed_demon unlocked');
+  expect(firstEval.unlockedIds.includes('clean_sweep'), 'clean_sweep unlocked');
+  expect(firstEval.unlockedIds.includes('draw3_shark'), 'draw3_shark unlocked');
+  expect(firstEval.unlockedIds.includes('daily_first'), 'daily_first unlocked');
+  expect(firstEval.unlockedIds.includes('high_roller'), 'high_roller unlocked');
+
+  const secondEval = evaluateAchievements(
+    { ...baseStats, unlockedAchievements: firstEval.unlockedIds },
+    wonGame
+  );
+  expect(secondEval.newlyUnlocked.length === 0, 'already-earned badges do not re-trigger');
+});
+
+runTest('Themes and independent Card Backs resolve cleanly', () => {
+  expect(THEME_LIST.length === 6, '6 table felts available');
+  expect(CARD_BACK_LIST.length === 6, '6 card back options available');
+
+  const matched = resolveTheme('obsidian', 'match');
+  expect(matched.id === 'obsidian', 'obsidian felt resolved');
+  expect(matched.cardBackGlyph === '♠', 'obsidian default glyph preserved');
+
+  const mixed = resolveTheme('emerald', 'sunset');
+  expect(mixed.id === 'emerald', 'emerald felt preserved');
+  expect(mixed.cardBackGlyph === '☀', 'sunset card back glyph applied');
+  expect(mixed.cardBackPrimary === '#9A3412', 'sunset card back primary applied');
 });
 
 // Execute all tests

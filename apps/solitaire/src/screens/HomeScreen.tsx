@@ -255,7 +255,7 @@ export function HomeScreen({
                   Stats & Style
                 </Text>
                 <Text style={[styles.halfCardSub, { color: theme.textMuted }]}>
-                  {stats.gamesWon} wins • Streak {stats.currentStreak}
+                  {stats.gamesWon} wins • {stats.unlockedAchievements?.length ?? 0}/10 badges
                 </Text>
               </Pressable>
             </View>
@@ -308,11 +308,20 @@ export function HomeScreen({
             </View>
 
             {/* Theme Swatches */}
-            <View style={[styles.prefRow, { marginTop: 12 }]}>
-              <Text style={[styles.prefLabel, { color: theme.textSecondary }]}>
+            <View style={{ marginTop: 12 }}>
+              <Text
+                style={[
+                  styles.prefLabel,
+                  { color: theme.textSecondary, marginBottom: 8 },
+                ]}
+              >
                 Table Felt
               </Text>
-              <View style={styles.swatchRow}>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.swatchRow}
+              >
                 {THEME_LIST.map((t) => {
                   const selected = settings.themeId === t.id;
                   return (
@@ -339,7 +348,7 @@ export function HomeScreen({
                     </Pressable>
                   );
                 })}
-              </View>
+              </ScrollView>
             </View>
           </View>
         </ScrollView>

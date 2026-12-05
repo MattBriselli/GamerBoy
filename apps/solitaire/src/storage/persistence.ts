@@ -1,4 +1,4 @@
-import { loadJson, loadRawJson, saveJson, ThemeId } from '@gamerboy/core';
+import { CardBackId, loadJson, loadRawJson, saveJson, ThemeId } from '@gamerboy/core';
 import { DrawMode, GameState } from '../engine/types';
 
 const KEYS = {
@@ -10,12 +10,14 @@ const KEYS = {
 export interface UserSettings {
   drawMode: DrawMode;
   themeId: ThemeId;
+  cardBackId: CardBackId;
   hapticsEnabled: boolean;
 }
 
 export interface PlayerStats {
   gamesStarted: number;
   gamesWon: number;
+  draw3Wins: number;
   currentStreak: number;
   bestStreak: number;
   highScore: number;
@@ -23,17 +25,20 @@ export interface PlayerStats {
   fewestMoves: number | null;
   completedDailyDates: string[];
   recentSeeds: number[];
+  unlockedAchievements: string[];
 }
 
 export const DEFAULT_SETTINGS: UserSettings = {
   drawMode: 1,
   themeId: 'emerald',
+  cardBackId: 'match',
   hapticsEnabled: true,
 };
 
 export const DEFAULT_STATS: PlayerStats = {
   gamesStarted: 0,
   gamesWon: 0,
+  draw3Wins: 0,
   currentStreak: 0,
   bestStreak: 0,
   highScore: 0,
@@ -41,6 +46,7 @@ export const DEFAULT_STATS: PlayerStats = {
   fewestMoves: null,
   completedDailyDates: [],
   recentSeeds: [],
+  unlockedAchievements: [],
 };
 
 export function loadSettings(): Promise<UserSettings> {

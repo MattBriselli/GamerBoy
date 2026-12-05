@@ -10,9 +10,17 @@ import {
   Text,
   View,
 } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { AppTheme, THEME_LIST, ThemeId } from '@gamerboy/core';
+import {
+  AppTheme,
+  CARD_BACK_LIST,
+  CardBackId,
+  THEME_LIST,
+  ThemeId,
+} from '@gamerboy/core';
 import { formatDuration } from '../components/TopHud';
+import { ACHIEVEMENTS } from '../engine/achievements';
 import { DrawMode } from '../engine/types';
 import { PlayerStats, UserSettings } from '../storage/persistence';
 
@@ -39,13 +47,14 @@ export function StatsModal({
     stats.gamesStarted > 0
       ? `${Math.round((stats.gamesWon / stats.gamesStarted) * 100)}%`
       : '—';
+  const unlockedSet = new Set(stats.unlockedAchievements ?? []);
 
   const handleConfirmReset = () => {
     if (Platform.OS === 'web') {
       const ok =
         typeof window !== 'undefined'
           ? window.confirm(
-              'Reset all lifetime statistics, streaks, and Daily Challenge crowns?'
+              'Reset all lifetime statistics, streaks, achievements, and Daily Challenge crowns?'
             )
           : true;
       if (ok) onResetStats();
@@ -53,7 +62,7 @@ export function StatsModal({
     }
     Alert.alert(
       'Reset Statistics?',
-      'This will permanently clear your wins, streaks, best times, and Daily Challenge crowns.',
+      'This will permanently clear your wins, streaks, achievements, best times, and Daily Challenge crowns.',
       [
         { text: 'Cancel', style: 'cancel' },
         { text: 'Reset', style: 'destructive', onPress: onResetStats },
@@ -144,6 +153,70 @@ export function StatsModal({
               />
             </View>
 
+            {/* Achievements & Win-Streak Badges */}
+            <View style={styles.sectionHeaderRow}>
+              <Text
+                style={[
+                  styles.sectionHeader,
+                  { color: theme.accent, marginBottom: 0 },
+                ]}
+              >
+                ACHIEVEMENTS
+              </Text>
+              <Text style={[styles.sectionCounter, { color: theme.textSecondary }]}>
+                {unlockedSet.size} / {ACHIEVEMENTS.length} Unlocked
+              </Text>
+            </View>
+            <View style={styles.badgesGrid}>
+              {ACHIEVEMENTS.map((badge) => {
+                const earned = unlockedSet.has(badge.id);
+                return (
+                  <View
+                    key={badge.id}
+                    style={[
+                      styles.badgeTile,
+                      {
+                        backgroundColor: theme.surface,
+                        borderColor: earned ? theme.accent : theme.surfaceBorder,
+                        opacity: earned ? 1 : 0.56,
+                      },
+                    ]}
+                  >
+                    <View style={styles.badgeTopRow}>
+                      <Text style={styles.badgeIcon}>
+                        {earned ? badge.icon : '🔒'}
+                      </Text>
+                      {earned && (
+                        <Text
+                          style={[
+                            styles.badgeEarnedTag,
+                            {
+                              color: theme.accent,
+                              backgroundColor: theme.accentSoft,
+                            },
+                          ]}
+                        >
+                          EARNED
+                        </Text>
+                      )}
+                    </View>
+                    <Text
+                      style={[styles.badgeTitle, { color: theme.textPrimary }]}
+                      numberOfLines={1}
+                    >
+                      {badge.title}
+                    </Text>
+                    <Text
+                      style={[styles.badgeDesc, { color: theme.textMuted }]}
+                      numberOfLines={2}
+                    >
+                      {badge.description}
+                    </Text>
+                  </View>
+                );
+              })}
+            </View>
+
             {/* Table Appearance */}
             <Text
               style={[
@@ -151,7 +224,7 @@ export function StatsModal({
                 { color: theme.accent, marginTop: 22 },
               ]}
             >
-              TABLE THEME
+              TABLE FELT
             </Text>
             <View style={styles.themeStack}>
               {THEME_LIST.map((item) => {
@@ -199,6 +272,82 @@ export function StatsModal({
                 );
               })}
             </View>
+
+            {/* Card Back Selector */}
+            <Text
+              style={[
+                styles.sectionHeader,
+                { color: theme.accent, marginTop: 22 },
+              ]}
+            >
+              CARD BACK
+            </Text>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.cardBackRow}
+            >
+              {CARD_BACK_LIST.map((back) => {
+                const active = (settings.cardBackId ?? 'match') === back.id;
+                const previewPrimary =
+                  back.id === 'match' ? theme.cardBackPrimary : back.primary;
+                const previewSecondary =
+                  back.id === 'match' ? theme.cardBackSecondary : back.secondary;
+                const previewTrim =
+                  back.id === 'match' ? theme.cardBackTrim : back.trim;
+                const previewGlyph =
+                  back.id === 'match' ? theme.cardBackGlyph ?? '✦' : back.glyph;
+
+                return (
+                  <Pressable
+                    key={back.id}
+                    onPress={() =>
+                      onUpdateSettings({ cardBackId: back.id as CardBackId })
+                    }
+                    style={[
+                      styles.cardBackTile,
+                      {
+                        backgroundColor: theme.surface,
+                        borderColor: active ? theme.accent : theme.surfaceBorder,
+                        borderWidth: active ? 2 : 1,
+                      },
+                    ]}
+                  >
+                    <LinearGradient
+                      colors={[previewPrimary, previewSecondary]}
+                      start={{ x: 0, y: 0 }}
+                      end={{ x: 1, y: 1 }}
+                      style={styles.miniCardBack}
+                    >
+                      <View
+                        style={[
+                          styles.miniCardInner,
+                          { borderColor: previewTrim },
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.miniCardGlyph,
+                            { color: previewTrim },
+                          ]}
+                        >
+                          {previewGlyph}
+                        </Text>
+                      </View>
+                    </LinearGradient>
+                    <Text
+                      style={[
+                        styles.cardBackLabel,
+                        { color: active ? theme.accent : theme.textSecondary },
+                      ]}
+                      numberOfLines={1}
+                    >
+                      {back.name}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
 
             {/* Gameplay Preferences */}
             <Text
@@ -405,6 +554,88 @@ const styles = StyleSheet.create({
   statSub: {
     fontSize: 11,
     marginTop: 2,
+  },
+  sectionHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 22,
+    marginBottom: 10,
+  },
+  sectionCounter: {
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  badgesGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  badgeTile: {
+    width: '48%',
+    flexGrow: 1,
+    borderRadius: 12,
+    borderWidth: 1,
+    padding: 11,
+  },
+  badgeTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 6,
+  },
+  badgeIcon: {
+    fontSize: 20,
+  },
+  badgeEarnedTag: {
+    fontSize: 9,
+    fontWeight: '800',
+    letterSpacing: 0.6,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 999,
+    overflow: 'hidden',
+  },
+  badgeTitle: {
+    fontSize: 13,
+    fontWeight: '800',
+  },
+  badgeDesc: {
+    fontSize: 11,
+    marginTop: 2,
+    lineHeight: 14,
+  },
+  cardBackRow: {
+    gap: 10,
+    paddingVertical: 2,
+  },
+  cardBackTile: {
+    width: 82,
+    borderRadius: 12,
+    padding: 8,
+    alignItems: 'center',
+    gap: 6,
+  },
+  miniCardBack: {
+    width: 46,
+    height: 64,
+    borderRadius: 6,
+    padding: 3,
+  },
+  miniCardInner: {
+    flex: 1,
+    borderWidth: 1,
+    borderRadius: 4,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  miniCardGlyph: {
+    fontSize: 14,
+    fontWeight: '800',
+  },
+  cardBackLabel: {
+    fontSize: 11,
+    fontWeight: '700',
   },
   themeStack: {
     gap: 8,

@@ -1,4 +1,27 @@
-export type ThemeId = 'emerald' | 'midnight' | 'ivory';
+export type ThemeId =
+  | 'emerald'
+  | 'midnight'
+  | 'ivory'
+  | 'burgundy'
+  | 'ocean'
+  | 'obsidian';
+
+export type CardBackId =
+  | 'match'
+  | 'royal'
+  | 'crimson'
+  | 'forest'
+  | 'obsidian'
+  | 'sunset';
+
+export interface CardBackStyle {
+  id: CardBackId;
+  name: string;
+  primary: string;
+  secondary: string;
+  trim: string;
+  glyph: string;
+}
 
 export interface AppTheme {
   id: ThemeId;
@@ -24,6 +47,7 @@ export interface AppTheme {
   cardBackPrimary: string;
   cardBackSecondary: string;
   cardBackTrim: string;
+  cardBackGlyph?: string;
   hintGlow: string;
   success: string;
 }
@@ -53,6 +77,7 @@ export const THEMES: Record<ThemeId, AppTheme> = {
     cardBackPrimary: '#17376E',
     cardBackSecondary: '#0F254C',
     cardBackTrim: '#E8C56B',
+    cardBackGlyph: '✦',
     hintGlow: '#F4C44E',
     success: '#34D399',
   },
@@ -80,6 +105,7 @@ export const THEMES: Record<ThemeId, AppTheme> = {
     cardBackPrimary: '#312E81',
     cardBackSecondary: '#1E1B4B',
     cardBackTrim: '#818CF8',
+    cardBackGlyph: '✦',
     hintGlow: '#38BDF8',
     success: '#4ADE80',
   },
@@ -107,9 +133,181 @@ export const THEMES: Record<ThemeId, AppTheme> = {
     cardBackPrimary: '#7C2D12',
     cardBackSecondary: '#581C0C',
     cardBackTrim: '#FCD34D',
+    cardBackGlyph: '✦',
     hintGlow: '#D97706',
     success: '#059669',
   },
+  burgundy: {
+    id: 'burgundy',
+    name: 'Royal Velvet',
+    subtitle: 'Deep crimson parlor felt with champagne trim',
+    isDark: true,
+    tableGradient: ['#5C1628', '#3F0E1B', '#280710'],
+    surface: 'rgba(46, 10, 20, 0.88)',
+    surfaceElevated: '#541324',
+    surfaceBorder: 'rgba(243, 207, 134, 0.26)',
+    textPrimary: '#FFF8F5',
+    textSecondary: '#F1D4DA',
+    textMuted: '#BD949E',
+    accent: '#F3CF86',
+    accentText: '#280710',
+    accentSoft: 'rgba(243, 207, 134, 0.16)',
+    slotBg: 'rgba(0, 0, 0, 0.22)',
+    slotBorder: 'rgba(255, 255, 255, 0.18)',
+    cardFace: '#FFFDF9',
+    cardBorder: '#DCD4CA',
+    cardRed: '#C81E35',
+    cardBlack: '#18181B',
+    cardBackPrimary: '#7F1D1D',
+    cardBackSecondary: '#450A0A',
+    cardBackTrim: '#F3CF86',
+    cardBackGlyph: '♛',
+    hintGlow: '#F3CF86',
+    success: '#34D399',
+  },
+  ocean: {
+    id: 'ocean',
+    name: 'Pacific Dusk',
+    subtitle: 'Deep coastal teal with seafoam highlights',
+    isDark: true,
+    tableGradient: ['#0D4A59', '#093440', '#052029'],
+    surface: 'rgba(6, 34, 42, 0.86)',
+    surfaceElevated: '#0D414F',
+    surfaceBorder: 'rgba(94, 234, 212, 0.24)',
+    textPrimary: '#F0FDFA',
+    textSecondary: '#BAE6E0',
+    textMuted: '#7FB2AC',
+    accent: '#5EEAD4',
+    accentText: '#04232B',
+    accentSoft: 'rgba(94, 234, 212, 0.15)',
+    slotBg: 'rgba(0, 0, 0, 0.2)',
+    slotBorder: 'rgba(255, 255, 255, 0.18)',
+    cardFace: '#FCFEFE',
+    cardBorder: '#CBD5E1',
+    cardRed: '#DC2626',
+    cardBlack: '#0F172A',
+    cardBackPrimary: '#0F766E',
+    cardBackSecondary: '#134E4A',
+    cardBackTrim: '#99F6E4',
+    cardBackGlyph: '❖',
+    hintGlow: '#5EEAD4',
+    success: '#4ADE80',
+  },
+  obsidian: {
+    id: 'obsidian',
+    name: 'Obsidian Gold',
+    subtitle: 'True OLED black with brushed gold foil',
+    isDark: true,
+    tableGradient: ['#141416', '#0A0A0C', '#020203'],
+    surface: 'rgba(20, 20, 24, 0.92)',
+    surfaceElevated: '#1C1C21',
+    surfaceBorder: 'rgba(234, 179, 8, 0.28)',
+    textPrimary: '#FAFAFA',
+    textSecondary: '#D4D4D8',
+    textMuted: '#8E8E98',
+    accent: '#EAB308',
+    accentText: '#09090B',
+    accentSoft: 'rgba(234, 179, 8, 0.16)',
+    slotBg: 'rgba(255, 255, 255, 0.05)',
+    slotBorder: 'rgba(255, 255, 255, 0.16)',
+    cardFace: '#FBFBF9',
+    cardBorder: '#D4D4D8',
+    cardRed: '#DC2626',
+    cardBlack: '#111113',
+    cardBackPrimary: '#27272A',
+    cardBackSecondary: '#09090B',
+    cardBackTrim: '#EAB308',
+    cardBackGlyph: '♠',
+    hintGlow: '#EAB308',
+    success: '#4ADE80',
+  },
 };
 
-export const THEME_LIST: AppTheme[] = [THEMES.emerald, THEMES.midnight, THEMES.ivory];
+export const THEME_LIST: AppTheme[] = [
+  THEMES.emerald,
+  THEMES.midnight,
+  THEMES.ivory,
+  THEMES.burgundy,
+  THEMES.ocean,
+  THEMES.obsidian,
+];
+
+export const CARD_BACKS: Record<Exclude<CardBackId, 'match'>, CardBackStyle> = {
+  royal: {
+    id: 'royal',
+    name: 'Royal Navy',
+    primary: '#17376E',
+    secondary: '#0F254C',
+    trim: '#E8C56B',
+    glyph: '✦',
+  },
+  crimson: {
+    id: 'crimson',
+    name: 'Crimson Crown',
+    primary: '#881337',
+    secondary: '#4C0519',
+    trim: '#FDE68A',
+    glyph: '♛',
+  },
+  forest: {
+    id: 'forest',
+    name: 'Botanical',
+    primary: '#14532D',
+    secondary: '#052E16',
+    trim: '#86EFAC',
+    glyph: '❀',
+  },
+  obsidian: {
+    id: 'obsidian',
+    name: 'Gold Foil',
+    primary: '#27272A',
+    secondary: '#09090B',
+    trim: '#EAB308',
+    glyph: '♠',
+  },
+  sunset: {
+    id: 'sunset',
+    name: 'Sunset Amber',
+    primary: '#9A3412',
+    secondary: '#431407',
+    trim: '#FDBA74',
+    glyph: '☀',
+  },
+};
+
+export const CARD_BACK_LIST: CardBackStyle[] = [
+  {
+    id: 'match',
+    name: 'Match Felt',
+    primary: '#1E293B',
+    secondary: '#0F172A',
+    trim: '#F4C44E',
+    glyph: '✦',
+  },
+  CARD_BACKS.royal,
+  CARD_BACKS.crimson,
+  CARD_BACKS.forest,
+  CARD_BACKS.obsidian,
+  CARD_BACKS.sunset,
+];
+
+export function resolveTheme(
+  themeId: ThemeId,
+  cardBackId: CardBackId = 'match'
+): AppTheme {
+  const base = THEMES[themeId] ?? THEMES.emerald;
+  if (cardBackId === 'match') {
+    return base;
+  }
+  const back = CARD_BACKS[cardBackId];
+  if (!back) {
+    return base;
+  }
+  return {
+    ...base,
+    cardBackPrimary: back.primary,
+    cardBackSecondary: back.secondary,
+    cardBackTrim: back.trim,
+    cardBackGlyph: back.glyph,
+  };
+}
