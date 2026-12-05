@@ -9,7 +9,6 @@
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.gamerboy.solitaire",
-      "buildNumber": "1",
       "appStoreUrl": "https://apps.apple.com/app/id6843199668",
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false
