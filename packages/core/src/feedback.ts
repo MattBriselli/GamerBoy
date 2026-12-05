@@ -1,47 +1,72 @@
 import { Linking, Platform } from 'react-native';
 
-export const GAMERBOY_SUPPORT_EMAIL = 'mattbriselli@gmail.com';
+export const GAMERBOY_FEEDBACK_ENDPOINT =
+  'https://gamerboy-feedback.mattbriselli.workers.dev/feedback';
 export const GAMERBOY_SUPPORT_URL = 'https://mattbriselli.github.io/GamerBoy/';
 
-export interface FeedbackContext {
-  appName: string;
-  appVersion?: string;
+export type FeedbackCategory = 'bug' | 'idea' | 'praise' | 'other';
+
+export interface FeedbackSubmission {
+  app: string;
+  version?: string;
+  category: FeedbackCategory;
+  message: string;
+  contact?: string;
   extra?: string;
 }
 
+export interface FeedbackResult {
+  ok: boolean;
+  issueNumber?: number;
+  error?: string;
+}
+
 /**
- * Opens the user's email client pre-addressed to GamerBoy support with
- * lightweight app/platform context. Falls back to the web support page
- * if no mail client is configured on the device.
+ * Submits in-app player feedback directly to the shared GamerBoy Cloudflare
+ * Worker, which creates a labeled GitHub Issue on MattBriselli/GamerBoy.
+ * Never bounces the user out to an external Mail app.
  */
-export async function openFeedbackEmail(
-  ctx: FeedbackContext
-): Promise<void> {
-  const subject = encodeURIComponent(`${ctx.appName} Feedback`);
-  const details = [
-    '',
-    '',
-    '---',
-    `App: ${ctx.appName}${ctx.appVersion ? ` v${ctx.appVersion}` : ''}`,
-    `Platform: ${Platform.OS} ${String(Platform.Version)}`,
-    ...(ctx.extra ? [ctx.extra] : []),
-  ].join('\n');
-  const mailtoUrl = `mailto:${GAMERBOY_SUPPORT_EMAIL}?subject=${subject}&body=${encodeURIComponent(details)}`;
-
+export async function submitFeedback(
+  submission: FeedbackSubmission
+): Promise<FeedbackResult> {
   try {
-    const canOpenMail = await Linking.canOpenURL(mailtoUrl);
-    if (canOpenMail) {
-      await Linking.openURL(mailtoUrl);
-      return;
+    const res = await fetch(GAMERBOY_FEEDBACK_ENDPOINT, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        app: submission.app,
+        version: submission.version ?? '',
+        category: submission.category,
+        message: submission.message.trim(),
+        contact: submission.contact?.trim() ?? '',
+        platform: `${Platform.OS} ${String(Platform.Version)}`,
+        extra: submission.extra ?? '',
+      }),
+    });
+
+    const data = (await res.json().catch(() => ({}))) as {
+      ok?: boolean;
+      issueNumber?: number;
+      error?: string;
+    };
+
+    if (!res.ok || !data.ok) {
+      return {
+        ok: false,
+        error:
+          data.error ||
+          'Could not send feedback right now. Please try again in a moment.',
+      };
     }
-  } catch {
-    // Fall through to web support page
-  }
 
-  try {
-    await Linking.openURL(GAMERBOY_SUPPORT_URL);
+    return { ok: true, issueNumber: data.issueNumber };
   } catch {
-    // Non-fatal
+    return {
+      ok: false,
+      error: 'No internet connection. Please check your connection and try again.',
+    };
   }
 }
 

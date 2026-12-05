@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-import { randomSeed, resolveTheme, THEMES, ThemeId } from '@gamerboy/core';
+import { FeedbackModal, randomSeed, resolveTheme, THEMES, ThemeId } from '@gamerboy/core';
 import {
   AchievementDef,
   evaluateAchievements,
@@ -37,7 +37,14 @@ export default function App() {
   const [stats, setStats] = useState<PlayerStats>(DEFAULT_STATS);
   const [activeGame, setActiveGame] = useState<GameState | null>(null);
   const [statsModalVisible, setStatsModalVisible] = useState(false);
+  const [feedbackModalVisible, setFeedbackModalVisible] = useState(false);
   const [newlyUnlockedBadges, setNewlyUnlockedBadges] = useState<AchievementDef[]>([]);
+
+  const handleOpenFeedback = useCallback(() => {
+    setStatsModalVisible(false);
+    // Slight delay when transitioning from Stats pageSheet so iOS doesn't drop the modal presentation
+    setTimeout(() => setFeedbackModalVisible(true), 180);
+  }, []);
 
   // Hydrate persisted state on cold boot
   useEffect(() => {
@@ -221,6 +228,7 @@ export default function App() {
           onStartStandardDeal={() => startDeal('standard')}
           onOpenDailyChallenge={() => setRoute('daily')}
           onOpenStats={() => setStatsModalVisible(true)}
+          onOpenFeedback={() => setFeedbackModalVisible(true)}
           onChangeDrawMode={(drawMode: DrawMode) => updateSettings({ drawMode })}
           onChangeTheme={(themeId: ThemeId) => updateSettings({ themeId })}
         />
@@ -245,7 +253,7 @@ export default function App() {
           hapticsEnabled={settings.hapticsEnabled}
           highScore={stats.highScore}
           newlyUnlockedBadges={newlyUnlockedBadges}
-          isPaused={statsModalVisible}
+          isPaused={statsModalVisible || feedbackModalVisible}
           onUpdateGame={handleUpdateGame}
           onGameWon={handleGameWon}
           onNewWinningDeal={() => startDeal('winning')}
@@ -270,8 +278,18 @@ export default function App() {
         settings={settings}
         stats={stats}
         onClose={() => setStatsModalVisible(false)}
+        onOpenFeedback={handleOpenFeedback}
         onUpdateSettings={updateSettings}
         onResetStats={handleResetStats}
+      />
+
+      <FeedbackModal
+        visible={feedbackModalVisible}
+        theme={theme}
+        appName="GB Solitaire"
+        appVersion="1.0.0"
+        extraContext={`Wins: ${stats.gamesWon} • Draw ${settings.drawMode}${activeGame ? ` • Seed #${activeGame.seed}` : ''}`}
+        onClose={() => setFeedbackModalVisible(false)}
       />
     </SafeAreaProvider>
   );

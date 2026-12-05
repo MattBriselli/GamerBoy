@@ -16,7 +16,6 @@ import {
   AppTheme,
   CARD_BACK_LIST,
   CardBackId,
-  openFeedbackEmail,
   openStoreReviewPage,
   THEME_LIST,
   ThemeId,
@@ -32,6 +31,7 @@ export interface StatsModalProps {
   settings: UserSettings;
   stats: PlayerStats;
   onClose: () => void;
+  onOpenFeedback: () => void;
   onUpdateSettings: (partial: Partial<UserSettings>) => void;
   onResetStats: () => void;
 }
@@ -42,6 +42,7 @@ export function StatsModal({
   settings,
   stats,
   onClose,
+  onOpenFeedback,
   onUpdateSettings,
   onResetStats,
 }: StatsModalProps) {
@@ -469,13 +470,7 @@ export function StatsModal({
               ]}
             >
               <Pressable
-                onPress={() =>
-                  void openFeedbackEmail({
-                    appName: 'GB Solitaire',
-                    appVersion: '1.0.0',
-                    extra: `Wins: ${stats.gamesWon} • Draw ${settings.drawMode}`,
-                  })
-                }
+                onPress={onOpenFeedback}
                 style={({ pressed }) => [
                   styles.settingRow,
                   { opacity: pressed ? 0.7 : 1 },
@@ -485,12 +480,12 @@ export function StatsModal({
                   <Text
                     style={[styles.settingTitle, { color: theme.textPrimary }]}
                   >
-                    ✉️ Send Feedback or Report a Bug
+                    💬 Send Feedback or Report a Bug
                   </Text>
                   <Text
                     style={[styles.settingSub, { color: theme.textMuted }]}
                   >
-                    Ideas, bugs, or feature requests — goes straight to Matt
+                    Ideas, bugs, or requests — sent right inside the app
                   </Text>
                 </View>
                 <Text style={{ color: theme.accent, fontSize: 18, fontWeight: '700' }}>

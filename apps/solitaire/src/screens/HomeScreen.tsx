@@ -12,7 +12,6 @@ import { PlayingCard } from '@gamerboy/card-kit';
 import {
   AppTheme,
   formatLocalDate,
-  openFeedbackEmail,
   THEME_LIST,
   ThemeId,
 } from '@gamerboy/core';
@@ -30,6 +29,7 @@ export interface HomeScreenProps {
   onStartStandardDeal: () => void;
   onOpenDailyChallenge: () => void;
   onOpenStats: () => void;
+  onOpenFeedback: () => void;
   onChangeDrawMode: (mode: DrawMode) => void;
   onChangeTheme: (themeId: ThemeId) => void;
 }
@@ -60,6 +60,7 @@ export function HomeScreen({
   onStartStandardDeal,
   onOpenDailyChallenge,
   onOpenStats,
+  onOpenFeedback,
   onChangeDrawMode,
   onChangeTheme,
 }: HomeScreenProps) {
@@ -355,20 +356,14 @@ export function HomeScreen({
 
           {/* Subtle Feedback Footer */}
           <Pressable
-            onPress={() =>
-              void openFeedbackEmail({
-                appName: 'GB Solitaire',
-                appVersion: '1.0.0',
-                extra: `Wins: ${stats.gamesWon} • Draw ${settings.drawMode}`,
-              })
-            }
+            onPress={onOpenFeedback}
             style={({ pressed }) => [
               styles.feedbackFooter,
               { opacity: pressed ? 0.65 : 0.85 },
             ]}
           >
             <Text style={[styles.feedbackFooterText, { color: theme.textMuted }]}>
-              ✉️ Send Feedback or Report a Bug
+              💬 Send Feedback or Report a Bug
             </Text>
           </Pressable>
         </ScrollView>
