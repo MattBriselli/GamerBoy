@@ -464,6 +464,35 @@ export function StatsModal({
                   <Text
                     style={[styles.settingTitle, { color: theme.textPrimary }]}
                   >
+                    4-Color Deck
+                  </Text>
+                  <Text
+                    style={[styles.settingSub, { color: theme.textMuted }]}
+                  >
+                    ♠ Black · ♥ Red · ♦ Blue · ♣ Green for instant suit clarity
+                  </Text>
+                </View>
+                <Switch
+                  value={settings.fourColorDeck ?? false}
+                  onValueChange={(val) =>
+                    onUpdateSettings({ fourColorDeck: val })
+                  }
+                  trackColor={{ false: '#64748B', true: theme.accent }}
+                />
+              </View>
+
+              <View
+                style={[
+                  styles.divider,
+                  { backgroundColor: theme.surfaceBorder },
+                ]}
+              />
+
+              <View style={styles.settingRow}>
+                <View style={{ flex: 1 }}>
+                  <Text
+                    style={[styles.settingTitle, { color: theme.textPrimary }]}
+                  >
                     Show Score &amp; Timer
                   </Text>
                   <Text

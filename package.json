@@ -12,6 +12,7 @@
     "android": "npm --workspace=@gamerboy/solitaire run android",
     "web": "npm --workspace=@gamerboy/solitaire run web",
     "testflight": "npm --workspace=@gamerboy/solitaire run testflight",
+    "ota": "npm --workspace=@gamerboy/solitaire run ota",
     "lint": "eslint apps packages",
     "typecheck": "tsc --noEmit",
     "test": "npm --workspace=@gamerboy/solitaire run test"

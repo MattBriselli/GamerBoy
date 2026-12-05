@@ -1,16 +1,16 @@
 import { Platform } from 'react-native';
 import * as StoreReview from 'expo-store-review';
+import { openStoreReviewPage } from '@gamerboy/core';
 
-const REVIEW_MILESTONE_WINS = new Set([3, 10, 25]);
+const SILENT_MILESTONE_WINS = new Set([10, 25]);
 
 /**
  * Gently triggers the native iOS SKStoreReviewController / Android ReviewManager
- * prompt after milestone wins (3rd, 10th, 25th). No-ops on web and TestFlight
- * (where Apple disables SKStoreReviewController).
+ * prompt after later milestone wins (10th, 25th). No-ops on web and TestFlight.
  */
 export function maybeRequestStoreReview(totalGamesWon: number): void {
   if (Platform.OS === 'web') return;
-  if (!REVIEW_MILESTONE_WINS.has(totalGamesWon)) return;
+  if (!SILENT_MILESTONE_WINS.has(totalGamesWon)) return;
 
   setTimeout(() => {
     void (async () => {
@@ -24,4 +24,27 @@ export function maybeRequestStoreReview(totalGamesWon: number): void {
       }
     })();
   }, 900);
+}
+
+/**
+ * Triggered when the player taps "Rate GB Solitaire" in our friendly pre-prompt.
+ * Uses native in-app review when available, otherwise opens the App Store / Play Store review page.
+ */
+export async function triggerImmediateStoreReview(): Promise<void> {
+  if (Platform.OS !== 'web') {
+    try {
+      const available = await StoreReview.isAvailableAsync();
+      if (available) {
+        await StoreReview.requestReview();
+        return;
+      }
+    } catch {
+      // Fall back to direct store review URL
+    }
+  }
+
+  await openStoreReviewPage({
+    iosAppId: '6843199668',
+    androidPackage: 'com.gamerboy.solitaire',
+  });
 }

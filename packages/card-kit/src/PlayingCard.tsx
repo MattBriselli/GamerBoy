@@ -79,7 +79,17 @@ export const PlayingCard = memo(function PlayingCard({
     );
   }
 
-  const inkColor = card.color === 'red' ? theme.cardRed : theme.cardBlack;
+  const inkColor = theme.fourColorDeck
+    ? card.suit === 'hearts'
+      ? theme.cardRed
+      : card.suit === 'diamonds'
+      ? theme.cardBlue ?? '#1D4ED8'
+      : card.suit === 'clubs'
+      ? theme.cardGreen ?? '#15803D'
+      : theme.cardBlack
+    : card.color === 'red'
+    ? theme.cardRed
+    : theme.cardBlack;
   const rankStr = RANK_LABEL[card.rank];
   const suitStr = SUIT_SYMBOL[card.suit];
   const isCourt = card.rank >= 11;

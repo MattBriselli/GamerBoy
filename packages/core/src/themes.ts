@@ -44,6 +44,9 @@ export interface AppTheme {
   cardBorder: string;
   cardRed: string;
   cardBlack: string;
+  cardBlue?: string;
+  cardGreen?: string;
+  fourColorDeck?: boolean;
   cardBackPrimary: string;
   cardBackSecondary: string;
   cardBackTrim: string;
@@ -293,21 +296,23 @@ export const CARD_BACK_LIST: CardBackStyle[] = [
 
 export function resolveTheme(
   themeId: ThemeId,
-  cardBackId: CardBackId = 'match'
+  cardBackId: CardBackId = 'match',
+  fourColorDeck: boolean = false
 ): AppTheme {
   const base = THEMES[themeId] ?? THEMES.emerald;
-  if (cardBackId === 'match') {
-    return base;
-  }
-  const back = CARD_BACKS[cardBackId];
-  if (!back) {
-    return base;
-  }
+  const back = cardBackId === 'match' ? null : CARD_BACKS[cardBackId];
   return {
     ...base,
-    cardBackPrimary: back.primary,
-    cardBackSecondary: back.secondary,
-    cardBackTrim: back.trim,
-    cardBackGlyph: back.glyph,
+    ...(back
+      ? {
+          cardBackPrimary: back.primary,
+          cardBackSecondary: back.secondary,
+          cardBackTrim: back.trim,
+          cardBackGlyph: back.glyph,
+        }
+      : {}),
+    fourColorDeck,
+    cardBlue: base.cardBlue ?? '#1D4ED8',
+    cardGreen: base.cardGreen ?? '#15803D',
   };
 }

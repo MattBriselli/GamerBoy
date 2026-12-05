@@ -15,6 +15,7 @@
     "expo-splash-screen": "~58.0.15",
     "expo-status-bar": "~58.0.5",
     "expo-store-review": "~58.0.3",
+    "expo-updates": "~58.0.23",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "react-native": "0.88.1",
@@ -27,6 +28,7 @@
     "ios": "expo start --ios",
     "web": "expo start --web",
     "testflight": "npx eas-cli@latest build --platform ios --profile production --auto-submit",
+    "ota": "npx eas-cli@latest update --channel production --environment production",
     "typecheck": "tsc --noEmit",
     "test": "tsc -p tsconfig.test.json && mkdir -p /tmp/gamerboy-tests/node_modules/@gamerboy && ln -sfn /tmp/gamerboy-tests/packages/core/src /tmp/gamerboy-tests/node_modules/@gamerboy/core && ln -sfn /tmp/gamerboy-tests/packages/card-kit/src /tmp/gamerboy-tests/node_modules/@gamerboy/card-kit && node /tmp/gamerboy-tests/apps/solitaire/tests/engine.test.js"
   }

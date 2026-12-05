@@ -16,6 +16,7 @@ export interface UserSettings {
   showTimerAndScore: boolean;
   dailyReminderEnabled: boolean;
   leftHanded: boolean;
+  fourColorDeck: boolean;
 }
 
 export interface PlayerStats {
@@ -30,6 +31,7 @@ export interface PlayerStats {
   completedDailyDates: string[];
   recentSeeds: number[];
   unlockedAchievements: string[];
+  reviewPromptHandled: boolean;
 }
 
 export const DEFAULT_SETTINGS: UserSettings = {
@@ -41,6 +43,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   showTimerAndScore: true,
   dailyReminderEnabled: false,
   leftHanded: false,
+  fourColorDeck: false,
 };
 
 export const DEFAULT_STATS: PlayerStats = {
@@ -55,6 +58,7 @@ export const DEFAULT_STATS: PlayerStats = {
   completedDailyDates: [],
   recentSeeds: [],
   unlockedAchievements: [],
+  reviewPromptHandled: false,
 };
 
 export function loadSettings(): Promise<UserSettings> {

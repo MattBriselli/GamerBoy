@@ -26,11 +26,15 @@ import {
   saveStats,
   UserSettings,
 } from './src/storage/persistence';
+import { ReviewPromptModal } from './src/components/ReviewPromptModal';
 import {
   configureDailyReminderHandler,
   syncDailyReminder,
 } from './src/utils/dailyReminder';
-import { maybeRequestStoreReview } from './src/utils/storeReview';
+import {
+  maybeRequestStoreReview,
+  triggerImmediateStoreReview,
+} from './src/utils/storeReview';
 
 type ActiveRoute = 'home' | 'game' | 'daily';
 
@@ -42,12 +46,24 @@ export default function App() {
   const [activeGame, setActiveGame] = useState<GameState | null>(null);
   const [statsModalVisible, setStatsModalVisible] = useState(false);
   const [feedbackModalVisible, setFeedbackModalVisible] = useState(false);
+  const [reviewPromptVisible, setReviewPromptVisible] = useState(false);
   const [newlyUnlockedBadges, setNewlyUnlockedBadges] = useState<AchievementDef[]>([]);
 
   const handleOpenFeedback = useCallback(() => {
     setStatsModalVisible(false);
-    // Slight delay when transitioning from Stats pageSheet so iOS doesn't drop the modal presentation
+    setReviewPromptVisible(false);
+    // Slight delay when transitioning from another modal so iOS doesn't drop presentation
     setTimeout(() => setFeedbackModalVisible(true), 180);
+  }, []);
+
+  const markReviewPromptHandled = useCallback(() => {
+    setReviewPromptVisible(false);
+    setStats((prev) => {
+      if (prev.reviewPromptHandled) return prev;
+      const next: PlayerStats = { ...prev, reviewPromptHandled: true };
+      saveStats(next);
+      return next;
+    });
   }, []);
 
   // Hydrate persisted state on cold boot
@@ -81,8 +97,13 @@ export default function App() {
   }, [activeGame, hydrated]);
 
   const theme = useMemo(
-    () => resolveTheme(settings.themeId, settings.cardBackId),
-    [settings.themeId, settings.cardBackId]
+    () =>
+      resolveTheme(
+        settings.themeId,
+        settings.cardBackId,
+        settings.fourColorDeck ?? false
+      ),
+    [settings.themeId, settings.cardBackId, settings.fourColorDeck]
   );
 
   const updateSettings = useCallback((partial: Partial<UserSettings>) => {
@@ -287,10 +308,14 @@ export default function App() {
             startDeal(activeGame.dealType, activeGame.seed, activeGame.dailyDate)
           }
           onBackToMenu={() => {
-            if (activeGame.isWon) {
+            const justWon = Boolean(activeGame.isWon);
+            if (justWon) {
               setActiveGame(null);
             }
             setRoute('home');
+            if (justWon && stats.gamesWon >= 3 && !stats.reviewPromptHandled) {
+              setTimeout(() => setReviewPromptVisible(true), 350);
+            }
           }}
           onOpenStats={() => setStatsModalVisible(true)}
         />
@@ -306,6 +331,21 @@ export default function App() {
         onToggleDailyReminder={handleToggleDailyReminder}
         onUpdateSettings={updateSettings}
         onResetStats={handleResetStats}
+      />
+
+      <ReviewPromptModal
+        visible={reviewPromptVisible}
+        theme={theme}
+        gamesWon={stats.gamesWon}
+        onRateApp={() => {
+          markReviewPromptHandled();
+          void triggerImmediateStoreReview();
+        }}
+        onSendFeedback={() => {
+          markReviewPromptHandled();
+          handleOpenFeedback();
+        }}
+        onDismiss={markReviewPromptHandled}
       />
 
       <FeedbackModal

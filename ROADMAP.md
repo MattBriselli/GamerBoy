@@ -43,9 +43,10 @@ Living backlog. Agents: surface the open items here at the end of each GamerBoy 
 - [x] Classic Victory Card Cascade animation on win (toggleable in Settings)
 - [x] Zen Mode (toggleable Score/Timer) + Pause Board overlay (freezes clock & hides cards)
 - [x] Left-Handed Layout (toggleable — mirrors Stock/Waste to right & Foundations to left)
+- [x] 4-Color Deck (toggleable — ♠ black, ♥ red, ♦ blue, ♣ green)
 - [x] Daily Streak Reminders (toggleable 7:00 PM local notification via `expo-notifications`)
-- [ ] Pre-prompt review/feedback dialogues (friendly in-app feedback + review flow compliant with Apple HIG / Play policy)
-- [ ] Same-Seed Race multiplayer (needs `@gamerboy/multiplayer` transport)
+- [x] Pre-prompt review/feedback dialogue (`ReviewPromptModal` after 3rd win → Rate App or in-app `FeedbackModal`)
+- [ ] Same-Seed Race multiplayer (on hold — needs `@gamerboy/multiplayer` transport)
 
 ## 🃏 Studio Cadence: 1 App / Week (reusing shared packages, `GB <Game>` display names)
 - [x] **Week 1:** `GB Solitaire` (`apps/solitaire`) — submitted to iOS App Store, TestFlight default enabled
@@ -55,11 +56,12 @@ Living backlog. Agents: surface the open items here at the end of each GamerBoy 
 
 ## 🔧 Shared platform
 - [x] Default TestFlight ship script (`npm run testflight` → `eas build -p ios --profile production --auto-submit`)
-- [ ] Add `expo-updates` / `eas update` for instant OTA JS/UI patches (no store review needed)
-- [ ] `@gamerboy/multiplayer` transport implementation (Cloudflare Durable Objects)
+- [x] `expo-updates` / `eas update` configured (`npm run ota` for instant OTA JS/UI patches)
+- [ ] `@gamerboy/multiplayer` transport implementation (Cloudflare Durable Objects — on hold)
 - [ ] Revenue connector: AdMob → God Mode ledger income
 
 ## 📣 Portfolio & Discovery
 - [x] Showcase GamerBoy on the Personal Website (`index.html`, `llms.txt`, `resume.json`) with App Store link
-- [ ] Build dedicated landing page / ASO & launch distribution (Reddit, HN, indie communities)
+- [x] Dedicated GamerBoy landing page (`docs/index.html` with Apple Smart App Banner, App Store CTA & live feedback form)
+- [ ] Launch distribution once approved (Reddit `r/iosgaming` / `r/SideProject`, Show HN, ASO keyword tuning)
 - [ ] Apple Search Ads (later — test free \$100 Apple credit on exact-match `"solitaire no ads"` / `"ad free solitaire"`)
