@@ -433,7 +433,7 @@ export function GameScreen({
         />
 
         <SafeAreaView edges={['bottom']} style={{ backgroundColor: theme.surface }}>
-          <AdBanner config={SOLITAIRE_AD_UNITS} theme={theme} placement="game" compact />
+          <AdBanner config={SOLITAIRE_AD_UNITS} theme={theme} appId="GB Solitaire" placement="game" compact />
         </SafeAreaView>
       </SafeAreaView>
 

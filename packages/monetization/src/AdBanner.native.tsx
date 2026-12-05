@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
+import { trackAdEvent } from '@gamerboy/core';
 import { AdBannerPreview as FallbackBanner, AdBannerProps } from './AdBannerPreview';
 import { resolveAdUnitId } from './config';
 import {
@@ -13,6 +14,7 @@ export type { AdBannerProps };
 export function AdBanner({
   config,
   theme,
+  appId = 'gb-solitaire',
   placement = 'menu',
   compact = false,
 }: AdBannerProps) {
@@ -26,7 +28,7 @@ export function AdBanner({
   useEffect(() => {
     if (!isNativeAdMobAvailable) return;
     let mounted = true;
-    ensureAdsInitialized()
+    ensureAdsInitialized(appId)
       .then(({ personalized, gma }) => {
         if (mounted) {
           setSdkState({ ready: true, personalized, gma, failed: false });
@@ -45,7 +47,7 @@ export function AdBanner({
     return () => {
       mounted = false;
     };
-  }, []);
+  }, [appId]);
 
   if (!isNativeAdMobAvailable || sdkState.failed) {
     if (__DEV__) {
@@ -82,7 +84,15 @@ export function AdBanner({
         requestOptions={{
           requestNonPersonalizedAdsOnly: !sdkState.personalized,
         }}
+        onAdLoaded={() => {
+          if (!__DEV__) {
+            trackAdEvent(appId, 'banner_loaded', placement);
+          }
+        }}
         onAdFailedToLoad={() => {
+          if (!__DEV__) {
+            trackAdEvent(appId, 'banner_failed', placement);
+          }
           setSdkState((prev) => ({ ...prev, failed: true }));
         }}
       />

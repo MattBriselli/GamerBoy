@@ -30,6 +30,12 @@ export type TelemetrySettingKey =
   | 'draw_mode';
 
 export type CrossPromoEvent = 'impression' | 'click';
+export type AdTelemetryEventName =
+  | 'att_personalized'
+  | 'att_non_personalized'
+  | 'banner_loaded'
+  | 'banner_failed'
+  | 'sdk_failed';
 
 export type GamerBoyTelemetryEvent =
   | {
@@ -65,6 +71,13 @@ export type GamerBoyTelemetryEvent =
       targetApp: string;
       platform?: string;
       event: CrossPromoEvent;
+    }
+  | {
+      type: 'ad_event';
+      app: string;
+      platform?: string;
+      placement?: string;
+      event: AdTelemetryEventName;
     };
 
 function shouldSkipTelemetry(): boolean {
@@ -151,4 +164,12 @@ export function trackCrossPromo(
   event: CrossPromoEvent
 ): void {
   sendGamerBoyTelemetry({ type: 'cross_promo', sourceApp, targetApp, event });
+}
+
+export function trackAdEvent(
+  app: string,
+  event: AdTelemetryEventName,
+  placement = 'default'
+): void {
+  sendGamerBoyTelemetry({ type: 'ad_event', app, placement, event });
 }

@@ -59,7 +59,19 @@ test('health endpoint reports d1Bound and configured status', async () => {
 });
 
 test('web and app telemetry return 204 with zero D1 writes for bots and empty UA', async () => {
-  for (const ua of ['Mediapartners-Google', 'Googlebot/2.1', 'HeadlessChrome/131', 'Playwright/1.48', '', null]) {
+  for (const ua of [
+    'Mediapartners-Google',
+    'Googlebot/2.1',
+    'ChatGPT-User/1.0',
+    'Perplexity-User/1.0',
+    'Claude-User/1.0',
+    'Meta-ExternalAgent/1.1',
+    'Google-Extended',
+    'HeadlessChrome/131',
+    'Playwright/1.48',
+    '',
+    null,
+  ]) {
     const db = createMockDb();
     const webRes = await worker.fetch(makeReq('/telemetry/web', { event: 'page_view', source: 'reddit.com' }, { ua }), { DB: db });
     assert.equal(webRes.status, 204);
@@ -92,19 +104,27 @@ test('app telemetry supports batching across review prompt, game loop, settings,
         { type: 'setting', app: 'GB Solitaire', platform: 'ios', key: 'four_color_deck', value: 'on' },
         { type: 'achievement', app: 'GB Solitaire', platform: 'ios', achievementId: 'speed_demon' },
         { type: 'cross_promo', sourceApp: 'gb-solitaire', targetApp: 'gb-freecell', platform: 'ios', event: 'click' },
+        { type: 'ad_event', app: 'GB Solitaire', platform: 'ios', placement: 'sdk', event: 'att_personalized' },
+        { type: 'ad_event', app: 'GB Solitaire', platform: 'ios', placement: 'game', event: 'banner_loaded' },
       ],
     }),
     { DB: db }
   );
   assert.equal(res.status, 202);
   const body = await res.json();
-  assert.equal(body.recorded, 5);
-  assert.equal(db.calls.length, 5);
+  assert.equal(body.recorded, 7);
+  assert.equal(db.calls.length, 7);
   assert.match(db.calls[0].sql, /review_prompt_daily/);
   assert.match(db.calls[1].sql, /game_loop_daily/);
   assert.match(db.calls[2].sql, /settings_toggles_daily/);
   assert.match(db.calls[3].sql, /achievements_daily/);
   assert.match(db.calls[4].sql, /cross_promo_daily/);
+  assert.match(db.calls[5].sql, /ad_events_daily/);
+  assert.equal(db.calls[5].bound[3], 'sdk');
+  assert.equal(db.calls[5].bound[4], 'att_personalized');
+  assert.match(db.calls[6].sql, /ad_events_daily/);
+  assert.equal(db.calls[6].bound[3], 'game');
+  assert.equal(db.calls[6].bound[4], 'banner_loaded');
 });
 
 test('feedback endpoint catches honeypot spam and enforces hourly rate limit', async () => {

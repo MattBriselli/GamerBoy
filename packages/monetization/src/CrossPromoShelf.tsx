@@ -1,6 +1,11 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { Linking, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
-import type { AppTheme } from '@gamerboy/core';
+import {
+  sendGamerBoyTelemetry,
+  trackCrossPromo,
+  type AppTheme,
+  type GamerBoyTelemetryEvent,
+} from '@gamerboy/core';
 import { STUDIO_GAMES, StudioGameEntry } from './config';
 
 export interface CrossPromoShelfProps {
@@ -10,11 +15,27 @@ export interface CrossPromoShelfProps {
 
 export function CrossPromoShelf({ currentGameId, theme }: CrossPromoShelfProps) {
   const otherGames = STUDIO_GAMES.filter((g) => g.id !== currentGameId);
+
+  useEffect(() => {
+    const liveGames = STUDIO_GAMES.filter(
+      (g) => g.id !== currentGameId && g.status === 'live' && Boolean(g.iosUrl || g.androidUrl)
+    );
+    if (liveGames.length === 0) return;
+    const events: GamerBoyTelemetryEvent[] = liveGames.map((g) => ({
+      type: 'cross_promo',
+      sourceApp: currentGameId,
+      targetApp: g.id,
+      event: 'impression',
+    }));
+    sendGamerBoyTelemetry(events);
+  }, [currentGameId]);
+
   if (otherGames.length === 0) return null;
 
   const handleOpenGame = (game: StudioGameEntry) => {
     const url = Platform.OS === 'ios' ? game.iosUrl : game.androidUrl;
     if (url) {
+      trackCrossPromo(currentGameId, game.id, 'click');
       Linking.openURL(url).catch(() => {});
     }
   };

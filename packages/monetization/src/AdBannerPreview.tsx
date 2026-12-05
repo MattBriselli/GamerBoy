@@ -6,6 +6,7 @@ import type { AdUnitConfig } from './config';
 export interface AdBannerProps {
   config: AdUnitConfig;
   theme: AppTheme;
+  appId?: string;
   placement?: string;
   compact?: boolean;
 }

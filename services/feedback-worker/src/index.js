@@ -33,9 +33,16 @@ const VALID_SETTING_KEYS = new Set([
   'draw_mode',
 ]);
 const VALID_CROSS_PROMO_EVENTS = new Set(['impression', 'click']);
+const VALID_AD_EVENTS = new Set([
+  'att_personalized',
+  'att_non_personalized',
+  'banner_loaded',
+  'banner_failed',
+  'sdk_failed',
+]);
 
 const BOT_UA_REGEX =
-  /bot|crawl|spider|slurp|mediapartners-google|adsbot-google|apis-google|google-read-aloud|google-inspectiontool|headlesschrome|playwright|puppeteer|lighthouse|gtmetrix|pingdom|uptimerobot/i;
+  /bot|crawl|spider|slurp|mediapartners-google|adsbot-google|apis-google|google-read-aloud|google-inspectiontool|google-extended|chatgpt-user|perplexity-user|claude-user|meta-externalagent|anthropic-ai|headlesschrome|playwright|puppeteer|lighthouse|gtmetrix|pingdom|uptimerobot/i;
 
 const FEEDBACK_MAX_PER_HOUR = 6;
 
@@ -254,6 +261,20 @@ function buildAppTelemetryStmt(db, dayBucket, ev) {
            count = cross_promo_daily.count + 1`
       )
       .bind(dayBucket, sourceApp, targetApp, platform, event);
+  }
+
+  if (type === 'ad_event') {
+    const event = String(ev.event || '').trim().toLowerCase();
+    if (!VALID_AD_EVENTS.has(event)) return null;
+    const placement = slugifyToken(ev.placement || 'default', 24, 'default');
+    return db
+      .prepare(
+        `INSERT INTO ad_events_daily (day_bucket, app_slug, platform, placement, event, count)
+         VALUES (?, ?, ?, ?, ?, 1)
+         ON CONFLICT(day_bucket, app_slug, platform, placement, event) DO UPDATE SET
+           count = ad_events_daily.count + 1`
+      )
+      .bind(dayBucket, appSlug, platform, placement, event);
   }
 
   return null;
