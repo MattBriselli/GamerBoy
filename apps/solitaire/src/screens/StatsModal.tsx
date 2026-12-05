@@ -20,9 +20,7 @@ import {
   THEME_LIST,
   ThemeId,
 } from '@gamerboy/core';
-import { AdBanner } from '@gamerboy/monetization';
 import { formatDuration } from '../components/TopHud';
-import { SOLITAIRE_AD_UNITS } from '../config/ads';
 import { ACHIEVEMENTS } from '../engine/achievements';
 import { DrawMode } from '../engine/types';
 import { PlayerStats, UserSettings } from '../storage/persistence';
@@ -90,7 +88,7 @@ export function StatsModal({
           { backgroundColor: theme.tableGradient[1] },
         ]}
       >
-        <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
+        <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right', 'bottom']}>
           {/* Header */}
           <View
             style={[
@@ -690,10 +688,6 @@ export function StatsModal({
               </Pressable>
             )}
           </ScrollView>
-
-          <SafeAreaView edges={['bottom']} style={{ backgroundColor: theme.surface }}>
-            <AdBanner config={SOLITAIRE_AD_UNITS} theme={theme} placement="stats" />
-          </SafeAreaView>
         </SafeAreaView>
       </View>
     </Modal>

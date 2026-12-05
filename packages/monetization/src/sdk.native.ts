@@ -55,6 +55,16 @@ export async function ensureAdsInitialized(): Promise<{
     });
 
     await mobileAds().initialize();
+
+    // Never interrupt background music, podcasts, or Picture-in-Picture video in any GamerBoy game
+    try {
+      mobileAds().setAppMuted(true);
+      mobileAds().setAppVolume(0);
+      mobileAds().setAudioSessionIsApplicationManaged(true);
+    } catch {
+      // Non-fatal on older native runtimes
+    }
+
     return { personalized, gma };
   })();
 

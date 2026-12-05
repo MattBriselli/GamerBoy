@@ -9,8 +9,6 @@ import {
 import { LinearGradient } from 'expo-linear-gradient';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AppTheme, formatLocalDate } from '@gamerboy/core';
-import { AdBanner } from '@gamerboy/monetization';
-import { SOLITAIRE_AD_UNITS } from '../config/ads';
 import { DrawMode } from '../engine/types';
 import { PlayerStats } from '../storage/persistence';
 
@@ -111,7 +109,7 @@ export function DailyScreen({
 
   return (
     <LinearGradient colors={theme.tableGradient} style={styles.gradient}>
-      <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
+      <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right', 'bottom']}>
         {/* Top Bar */}
         <View
           style={[
@@ -296,10 +294,6 @@ export function DailyScreen({
             </Text>
           </Pressable>
         </ScrollView>
-
-        <SafeAreaView edges={['bottom']} style={{ backgroundColor: theme.surface }}>
-          <AdBanner config={SOLITAIRE_AD_UNITS} theme={theme} placement="daily" />
-        </SafeAreaView>
       </SafeAreaView>
     </LinearGradient>
   );

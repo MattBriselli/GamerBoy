@@ -15,9 +15,7 @@ import {
   THEME_LIST,
   ThemeId,
 } from '@gamerboy/core';
-import { AdBanner } from '@gamerboy/monetization';
 import { formatDuration } from '../components/TopHud';
-import { SOLITAIRE_AD_UNITS } from '../config/ads';
 import { Card, DrawMode, GameState } from '../engine/types';
 import { PlayerStats, UserSettings } from '../storage/persistence';
 
@@ -71,7 +69,7 @@ export function HomeScreen({
 
   return (
     <LinearGradient colors={theme.tableGradient} style={styles.gradient}>
-      <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
+      <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right', 'bottom']}>
         <ScrollView
           contentContainerStyle={styles.scrollContent}
           showsVerticalScrollIndicator={false}
@@ -392,10 +390,6 @@ export function HomeScreen({
             </Text>
           </Pressable>
         </ScrollView>
-
-        <SafeAreaView edges={['bottom']} style={{ backgroundColor: theme.surface }}>
-          <AdBanner config={SOLITAIRE_AD_UNITS} theme={theme} placement="home" />
-        </SafeAreaView>
       </SafeAreaView>
     </LinearGradient>
   );
