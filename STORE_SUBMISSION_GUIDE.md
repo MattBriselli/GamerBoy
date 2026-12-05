@@ -104,20 +104,24 @@ npx eas-cli@latest submit --platform ios --profile production
 ```
 Then open https://appstoreconnect.apple.com → **Apps → GamerBoy Solitaire**:
 
-- **Name**: `GamerBoy Solitaire` *(or `GamerBoy Solitaire: Klondike` if taken)*
-- **Subtitle (30 chars max)**: `Classic Klondike Card Game`
+- **Name**: `GamerBoy Solitaire` *(home-screen display name: `GB Solitaire`)*
+- **Subtitle (30 chars max)**: `Winnable Klondike • No Popups`
 - **Primary Category**: `Games` → Subcategories: `Card`, `Puzzle`
-- **Keywords (100 chars max)**: `solitaire,klondike,cards,patience,classic,daily,card game,offline,winning deals,brain,relaxing`
-- **Description (Copy-Paste for both Apple & Google)**:
-  > Enjoy timeless Klondike Solitaire crafted with crisp modern cards, smooth animations, and effortless controls.
+- **Keywords (100 chars max)**: `solitaire,klondike,winnable,no popups,cards,patience,classic,daily,offline,4 color,left handed,zen`
+- **Description (Copy-Paste for both Apple & Google — current Build #7)**:
+  > Enjoy timeless Klondike Solitaire crafted with crisp modern cards, silky 60fps animations, and zero video ads or popups—never interrupting your music, podcasts, or Picture-in-Picture video.
   >
   > FEATURES:
   > • Verified Winning Deals — Play 100% solvable shuffles anytime in Draw 1 or Draw 3 mode.
-  > • Daily Challenges — Solve the same seeded board as players around the world each day and earn monthly crowns.
-  > • Dual Controls — Tap once for smart auto-moves or smoothly drag single cards and stacks.
-  > • Unlimited Undo, Smart Hints & Cascading Auto-Complete.
-  > • Three Custom Table Themes — Emerald Felt, Midnight Slate (Dark Mode), and Warm Ivory.
-  > • Automatic Mid-Game Save & Offline Play — Pick up right where you left off anytime.
+  > • Daily Challenges & Achievements — Solve the same seeded board every day, collect monthly crowns, and unlock 10 win-streak & skill badges.
+  > • 6 Table Felts, 6 Card Backs & 4-Color Deck — Mix Emerald, Midnight, Ivory, Royal Velvet, Pacific Dusk, or OLED Obsidian with custom card backs and an optional 4-color deck (♠ Black, ♥ Red, ♦ Blue, ♣ Green).
+  > • Left-Handed & Zen Mode — Mirror Stock & Foundations for left-handed play, hide the score/timer for relaxed Zen Mode, and pause anytime to freeze the clock.
+  > • Dual Controls & Classic Cascade — Tap once for smart auto-moves or smoothly drag stacks, with Unlimited Undo, Smart Hints, Auto-Complete, and a toggleable Victory Card Cascade.
+  > • Shareable Seed Challenges — Share your Seed # with friends so they can race the exact same 52-card shuffle.
+  > • Automatic Mid-Game Save & Offline Play — Pick up right where you left off anytime, with optional 7:00 PM Daily Streak reminders.
+  >
+  > *(Add this bullet to the store description once Global Leaderboards ship — do not add before the feature is live in the binary so Apple Guideline 2.3 stays happy:)*
+  > • Global Daily & Weekly Leaderboards — Compete worldwide under your own GamerBoy handle (no login required) and earn exclusive Daily & Weekly Top-X Champion badges!
 - **Age Rating**: Select **None / No** for all violence, gambling (note: standard Solitaire has **no** simulated casino betting/wagering—select **No** to Simulated Gambling so it receives a **4+ / Everyone** rating!).
 - **App Privacy ("Nutrition Labels")**:
   - Do you or your third-party partners collect data? **Yes**
