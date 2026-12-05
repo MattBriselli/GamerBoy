@@ -1,0 +1,19 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "gamerboy-leaderboards",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-04",
+  "observability": {
+    "enabled": true,
+    "traces": {
+      "enabled": true
+    }
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "gamerboy-telemetry",
+      "database_id": "130ea5cd-3a60-4678-88d1-d8645e64fff6"
+    }
+  ]
+}

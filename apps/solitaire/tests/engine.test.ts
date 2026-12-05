@@ -26,6 +26,12 @@ import {
   resolveTheme,
   THEME_LIST,
 } from '../../../packages/core/src/themes';
+import {
+  generatePlayerId,
+  generateStudioHandle,
+  isValidPlayerId,
+  isValidStudioHandle,
+} from '../../../packages/core/src/handleGenerator';
 
 function expect(condition: boolean, message: string): void {
   if (!condition) {
@@ -299,6 +305,20 @@ runTest('Smart-Tap routes Aces to Foundation and Hint finds constructive moves',
 
   const hint = findHint(base);
   expect(hint !== null, 'findHint returns a constructive suggestion');
+});
+
+runTest('Studio Handle and Player ID generators satisfy leaderboard validation rules', () => {
+  const first = generateStudioHandle();
+  expect(isValidStudioHandle(first), `generated handle "${first}" is valid`);
+  const rerolled = generateStudioHandle(first);
+  expect(isValidStudioHandle(rerolled), `rerolled handle "${rerolled}" is valid`);
+  expect(rerolled !== first, 'reroll produces a different handle');
+  expect(!isValidStudioHandle('bad handle!'), 'rejects spaces and punctuation');
+  expect(!isValidStudioHandle('VelvetAce'), 'rejects missing two-digit suffix');
+
+  const pid = generatePlayerId();
+  expect(isValidPlayerId(pid), `generated playerId "${pid}" is valid`);
+  expect(!isValidPlayerId('short'), 'rejects too-short playerId');
 });
 
 // Execute all tests

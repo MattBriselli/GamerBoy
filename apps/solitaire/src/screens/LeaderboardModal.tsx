@@ -1,0 +1,813 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  ActivityIndicator,
+  Modal,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import {
+  AppTheme,
+  CHAMPION_BADGES,
+  ChampionBadgeId,
+  fetchLeaderboard,
+  LeaderboardPeriod,
+  LeaderboardResponse,
+  PlayerIdentity,
+} from '@gamerboy/core';
+import { formatDuration } from '../components/TopHud';
+
+export interface LeaderboardModalProps {
+  visible: boolean;
+  theme: AppTheme;
+  identity: PlayerIdentity | null;
+  earnedBadges: string[];
+  onClose: () => void;
+  onRerollHandle: () => Promise<void> | void;
+  onBadgesSynced?: (badges: ChampionBadgeId[]) => void;
+}
+
+function rankMedal(rank: number): string {
+  if (rank === 1) return '🥇';
+  if (rank === 2) return '🥈';
+  if (rank === 3) return '🥉';
+  return `#${rank}`;
+}
+
+export function LeaderboardModal({
+  visible,
+  theme,
+  identity,
+  earnedBadges,
+  onClose,
+  onRerollHandle,
+  onBadgesSynced,
+}: LeaderboardModalProps) {
+  const [period, setPeriod] = useState<LeaderboardPeriod>('daily');
+  const [data, setData] = useState<LeaderboardResponse | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [rerolling, setRerolling] = useState(false);
+  const [refreshTick, setRefreshTick] = useState(0);
+
+  const triggerRefresh = useCallback(() => {
+    setLoading(true);
+    setError(null);
+    setRefreshTick((t) => t + 1);
+  }, []);
+
+  useEffect(() => {
+    if (!visible) return;
+    let cancelled = false;
+
+    const run = async () => {
+      const res = await fetchLeaderboard({
+        game: 'solitaire',
+        period,
+        playerId: identity?.playerId,
+      });
+      if (cancelled) return;
+      if (!res) {
+        setError('Could not load leaderboard right now. Check your connection and try again.');
+      } else {
+        setError(null);
+        setData(res);
+        if (res.badges?.length && onBadgesSynced) {
+          onBadgesSynced(res.badges);
+        }
+      }
+      setLoading(false);
+    };
+
+    void run();
+    return () => {
+      cancelled = true;
+    };
+  }, [visible, period, refreshTick, identity?.playerId, onBadgesSynced]);
+
+  const handleRerollPress = async () => {
+    if (rerolling) return;
+    setRerolling(true);
+    try {
+      await onRerollHandle();
+      // Refresh board after handle sync so user immediately sees their new handle
+      setTimeout(() => {
+        triggerRefresh();
+      }, 250);
+    } finally {
+      setRerolling(false);
+    }
+  };
+
+  const mergedBadgeSet = new Set<string>([
+    ...earnedBadges,
+    ...(data?.badges ?? []),
+  ]);
+
+  return (
+    <Modal
+      visible={visible}
+      animationType="slide"
+      presentationStyle="pageSheet"
+      onRequestClose={onClose}
+    >
+      <View
+        style={[
+          styles.modalRoot,
+          { backgroundColor: theme.tableGradient[1] },
+        ]}
+      >
+        <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right', 'bottom']}>
+          {/* Header */}
+          <View
+            style={[
+              styles.header,
+              {
+                backgroundColor: theme.surface,
+                borderBottomColor: theme.surfaceBorder,
+              },
+            ]}
+          >
+            <View>
+              <Text style={[styles.headerTitle, { color: theme.textPrimary }]}>
+                🌍 Global Leaderboard
+              </Text>
+              <Text style={[styles.headerSub, { color: theme.textMuted }]}>
+                GB Solitaire • Daily &amp; Weekly Champions
+              </Text>
+            </View>
+            <Pressable
+              onPress={onClose}
+              style={[styles.closeBtn, { backgroundColor: theme.accent }]}
+            >
+              <Text style={[styles.closeBtnText, { color: theme.accentText }]}>
+                Done
+              </Text>
+            </Pressable>
+          </View>
+
+          <ScrollView
+            contentContainerStyle={styles.scrollContent}
+            showsVerticalScrollIndicator={false}
+          >
+            {/* Studio Handle Identity Card */}
+            {identity && (
+              <View
+                style={[
+                  styles.identityCard,
+                  {
+                    backgroundColor: theme.surfaceElevated,
+                    borderColor: theme.surfaceBorder,
+                  },
+                ]}
+              >
+                <View style={styles.identityRow}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={[styles.identityEyebrow, { color: theme.accent }]}>
+                      YOUR STUDIO HANDLE
+                    </Text>
+                    <Text
+                      style={[styles.identityHandle, { color: theme.textPrimary }]}
+                      numberOfLines={1}
+                    >
+                      {identity.handle}
+                    </Text>
+                  </View>
+                  <Pressable
+                    onPress={() => void handleRerollPress()}
+                    disabled={rerolling}
+                    style={({ pressed }) => [
+                      styles.rerollBtn,
+                      {
+                        backgroundColor: theme.accentSoft,
+                        borderColor: theme.accent,
+                        opacity: pressed || rerolling ? 0.65 : 1,
+                      },
+                    ]}
+                    accessibilityRole="button"
+                    accessibilityLabel="Reroll studio handle"
+                  >
+                    <Text style={[styles.rerollText, { color: theme.accent }]}>
+                      {rerolling ? '...' : '🎲 Reroll'}
+                    </Text>
+                  </Pressable>
+                </View>
+
+                {mergedBadgeSet.size > 0 && (
+                  <View style={styles.earnedChipsRow}>
+                    {CHAMPION_BADGES.filter((b) => mergedBadgeSet.has(b.id)).map((badge) => (
+                      <View
+                        key={badge.id}
+                        style={[
+                          styles.earnedChip,
+                          {
+                            backgroundColor: theme.accentSoft,
+                            borderColor: theme.accent,
+                          },
+                        ]}
+                      >
+                        <Text style={styles.earnedChipIcon}>{badge.icon}</Text>
+                        <Text
+                          style={[styles.earnedChipText, { color: theme.accent }]}
+                        >
+                          {badge.title}
+                        </Text>
+                      </View>
+                    ))}
+                  </View>
+                )}
+              </View>
+            )}
+
+            {/* Period Toggle + Meta */}
+            <View style={styles.controlsRow}>
+              <View
+                style={[
+                  styles.segmented,
+                  {
+                    backgroundColor: theme.slotBg,
+                    borderColor: theme.surfaceBorder,
+                  },
+                ]}
+              >
+                {(['daily', 'weekly'] as LeaderboardPeriod[]).map((p) => {
+                  const active = period === p;
+                  return (
+                    <Pressable
+                      key={p}
+                      onPress={() => setPeriod(p)}
+                      style={[
+                        styles.segBtn,
+                        active && { backgroundColor: theme.accent },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.segText,
+                          { color: active ? theme.accentText : theme.textSecondary },
+                        ]}
+                      >
+                        {p === 'daily' ? 'Today' : 'This Week'}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+
+              <Pressable
+                onPress={triggerRefresh}
+                disabled={loading}
+                style={({ pressed }) => [
+                  styles.refreshBtn,
+                  {
+                    backgroundColor: theme.surface,
+                    borderColor: theme.surfaceBorder,
+                    opacity: pressed || loading ? 0.6 : 1,
+                  },
+                ]}
+                accessibilityRole="button"
+                accessibilityLabel="Refresh leaderboard"
+              >
+                <Text style={[styles.refreshText, { color: theme.textSecondary }]}>
+                  ↻ Refresh
+                </Text>
+              </Pressable>
+            </View>
+
+            <View style={styles.periodMetaRow}>
+              <Text style={[styles.periodMetaText, { color: theme.textMuted }]}>
+                {period === 'daily'
+                  ? `Best single-game score • ${data?.periodKey ?? 'Today (UTC)'}`
+                  : `Total weekly score • ${data?.periodKey ?? 'This Week'}`}
+              </Text>
+              {data && (
+                <Text style={[styles.periodMetaText, { color: theme.textSecondary }]}>
+                  {data.totalPlayers} {data.totalPlayers === 1 ? 'player' : 'players'}
+                </Text>
+              )}
+            </View>
+
+            {/* Your Current Rank Pill */}
+            {data?.me && (
+              <View
+                style={[
+                  styles.myRankCard,
+                  {
+                    backgroundColor: theme.accentSoft,
+                    borderColor: theme.accent,
+                  },
+                ]}
+              >
+                <Text style={[styles.myRankTitle, { color: theme.accent }]}>
+                  Your Rank: #{data.me.rank} of {data.totalPlayers}
+                </Text>
+                <Text style={[styles.myRankSub, { color: theme.textPrimary }]}>
+                  {data.me.score} pts
+                  {period === 'daily'
+                    ? ` • ${formatDuration(data.me.timeSeconds)} • ${data.me.moves} moves`
+                    : ` • ${data.me.wins} ${data.me.wins === 1 ? 'win' : 'wins'}`}
+                </Text>
+              </View>
+            )}
+
+            {/* Standings List */}
+            {loading && !data ? (
+              <View style={styles.centerState}>
+                <ActivityIndicator size="large" color={theme.accent} />
+                <Text style={[styles.stateText, { color: theme.textMuted }]}>
+                  Loading global standings...
+                </Text>
+              </View>
+            ) : error ? (
+              <View
+                style={[
+                  styles.emptyCard,
+                  {
+                    backgroundColor: theme.surface,
+                    borderColor: theme.surfaceBorder,
+                  },
+                ]}
+              >
+                <Text style={styles.emptyIcon}>📡</Text>
+                <Text style={[styles.emptyTitle, { color: theme.textPrimary }]}>
+                  Offline or Unavailable
+                </Text>
+                <Text style={[styles.emptySub, { color: theme.textMuted }]}>
+                  {error}
+                </Text>
+              </View>
+            ) : data && data.entries.length === 0 ? (
+              <View
+                style={[
+                  styles.emptyCard,
+                  {
+                    backgroundColor: theme.surface,
+                    borderColor: theme.surfaceBorder,
+                  },
+                ]}
+              >
+                <Text style={styles.emptyIcon}>👑</Text>
+                <Text style={[styles.emptyTitle, { color: theme.textPrimary }]}>
+                  Claim the #1 Spot!
+                </Text>
+                <Text style={[styles.emptySub, { color: theme.textMuted }]}>
+                  No scores posted for this {period === 'daily' ? 'day' : 'week'} yet. Win a game of Solitaire to set the pace!
+                </Text>
+              </View>
+            ) : (
+              <View
+                style={[
+                  styles.boardCard,
+                  {
+                    backgroundColor: theme.surface,
+                    borderColor: theme.surfaceBorder,
+                  },
+                ]}
+              >
+                {(data?.entries ?? []).map((entry, idx) => (
+                  <View key={`${entry.rank}-${entry.handle}`}>
+                    {idx > 0 && (
+                      <View
+                        style={[
+                          styles.divider,
+                          { backgroundColor: theme.surfaceBorder },
+                        ]}
+                      />
+                    )}
+                    <View
+                      style={[
+                        styles.entryRow,
+                        entry.isMe && { backgroundColor: theme.accentSoft },
+                      ]}
+                    >
+                      <View style={styles.rankCol}>
+                        <Text
+                          style={[
+                            styles.rankText,
+                            {
+                              color:
+                                entry.rank <= 3
+                                  ? theme.accent
+                                  : theme.textSecondary,
+                            },
+                          ]}
+                        >
+                          {rankMedal(entry.rank)}
+                        </Text>
+                      </View>
+                      <View style={{ flex: 1 }}>
+                        <View style={styles.handleLine}>
+                          <Text
+                            style={[
+                              styles.entryHandle,
+                              { color: theme.textPrimary },
+                            ]}
+                            numberOfLines={1}
+                          >
+                            {entry.handle}
+                          </Text>
+                          {entry.isMe && (
+                            <View
+                              style={[
+                                styles.youPill,
+                                { backgroundColor: theme.accent },
+                              ]}
+                            >
+                              <Text
+                                style={[
+                                  styles.youPillText,
+                                  { color: theme.accentText },
+                                ]}
+                              >
+                                YOU
+                              </Text>
+                            </View>
+                          )}
+                        </View>
+                        <Text style={[styles.entryMeta, { color: theme.textMuted }]}>
+                          {period === 'daily'
+                            ? `${formatDuration(entry.timeSeconds)} • ${entry.moves} moves`
+                            : `${entry.wins} ${entry.wins === 1 ? 'win' : 'wins'} • best ${formatDuration(entry.timeSeconds)}`}
+                        </Text>
+                      </View>
+                      <View style={styles.scoreCol}>
+                        <Text style={[styles.entryScore, { color: theme.textPrimary }]}>
+                          {entry.score}
+                        </Text>
+                        <Text style={[styles.entryScoreUnit, { color: theme.textMuted }]}>
+                          pts
+                        </Text>
+                      </View>
+                    </View>
+                  </View>
+                ))}
+              </View>
+            )}
+
+            {/* Champion Badges Showcase */}
+            <Text
+              style={[
+                styles.sectionHeader,
+                { color: theme.accent, marginTop: 22 },
+              ]}
+            >
+              GLOBAL CHAMPION BADGES
+            </Text>
+            <Text style={[styles.badgeIntro, { color: theme.textMuted }]}>
+              Awarded permanently when a Daily or Weekly board closes with you in the Top X.
+            </Text>
+            <View style={styles.badgesGrid}>
+              {CHAMPION_BADGES.map((badge) => {
+                const earned = mergedBadgeSet.has(badge.id);
+                return (
+                  <View
+                    key={badge.id}
+                    style={[
+                      styles.badgeTile,
+                      {
+                        backgroundColor: theme.surface,
+                        borderColor: earned ? theme.accent : theme.surfaceBorder,
+                        opacity: earned ? 1 : 0.6,
+                      },
+                    ]}
+                  >
+                    <View style={styles.badgeTopRow}>
+                      <Text style={styles.badgeIcon}>
+                        {earned ? badge.icon : '🔒'}
+                      </Text>
+                      {earned && (
+                        <Text
+                          style={[
+                            styles.badgeEarnedTag,
+                            {
+                              color: theme.accent,
+                              backgroundColor: theme.accentSoft,
+                            },
+                          ]}
+                        >
+                          EARNED
+                        </Text>
+                      )}
+                    </View>
+                    <Text
+                      style={[styles.badgeTitle, { color: theme.textPrimary }]}
+                      numberOfLines={1}
+                    >
+                      {badge.title}
+                    </Text>
+                    <Text
+                      style={[styles.badgeDesc, { color: theme.textMuted }]}
+                      numberOfLines={2}
+                    >
+                      {badge.description}
+                    </Text>
+                  </View>
+                );
+              })}
+            </View>
+          </ScrollView>
+        </SafeAreaView>
+      </View>
+    </Modal>
+  );
+}
+
+const styles = StyleSheet.create({
+  modalRoot: {
+    flex: 1,
+  },
+  safeArea: {
+    flex: 1,
+  },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 18,
+    paddingVertical: 12,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  headerTitle: {
+    fontSize: 18,
+    fontWeight: '800',
+  },
+  headerSub: {
+    fontSize: 11,
+    fontWeight: '600',
+    marginTop: 1,
+  },
+  closeBtn: {
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+    borderRadius: 999,
+  },
+  closeBtnText: {
+    fontSize: 13,
+    fontWeight: '800',
+  },
+  scrollContent: {
+    padding: 18,
+    paddingBottom: 32,
+    maxWidth: 500,
+    width: '100%',
+    alignSelf: 'center',
+  },
+  identityCard: {
+    borderRadius: 16,
+    borderWidth: 1,
+    padding: 14,
+    marginBottom: 14,
+  },
+  identityRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  identityEyebrow: {
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 1.1,
+  },
+  identityHandle: {
+    fontSize: 20,
+    fontWeight: '900',
+    marginTop: 2,
+  },
+  rerollBtn: {
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 10,
+    borderWidth: 1,
+  },
+  rerollText: {
+    fontSize: 12,
+    fontWeight: '800',
+  },
+  earnedChipsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginTop: 10,
+  },
+  earnedChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 999,
+    borderWidth: 1,
+  },
+  earnedChipIcon: {
+    fontSize: 12,
+  },
+  earnedChipText: {
+    fontSize: 11,
+    fontWeight: '800',
+  },
+  controlsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  segmented: {
+    flex: 1,
+    flexDirection: 'row',
+    borderRadius: 12,
+    borderWidth: 1,
+    padding: 3,
+  },
+  segBtn: {
+    flex: 1,
+    paddingVertical: 8,
+    borderRadius: 9,
+    alignItems: 'center',
+  },
+  segText: {
+    fontSize: 13,
+    fontWeight: '800',
+  },
+  refreshBtn: {
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    borderRadius: 12,
+    borderWidth: 1,
+  },
+  refreshText: {
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  periodMetaRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginTop: 10,
+    marginBottom: 12,
+  },
+  periodMetaText: {
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  myRankCard: {
+    borderRadius: 14,
+    borderWidth: 1,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    marginBottom: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  myRankTitle: {
+    fontSize: 13,
+    fontWeight: '800',
+  },
+  myRankSub: {
+    fontSize: 12,
+    fontWeight: '700',
+    fontVariant: ['tabular-nums'],
+  },
+  centerState: {
+    paddingVertical: 36,
+    alignItems: 'center',
+    gap: 10,
+  },
+  stateText: {
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  emptyCard: {
+    borderRadius: 16,
+    borderWidth: 1,
+    padding: 24,
+    alignItems: 'center',
+  },
+  emptyIcon: {
+    fontSize: 32,
+    marginBottom: 8,
+  },
+  emptyTitle: {
+    fontSize: 16,
+    fontWeight: '800',
+  },
+  emptySub: {
+    fontSize: 12,
+    textAlign: 'center',
+    marginTop: 6,
+    lineHeight: 18,
+  },
+  boardCard: {
+    borderRadius: 16,
+    borderWidth: 1,
+    overflow: 'hidden',
+  },
+  divider: {
+    height: StyleSheet.hairlineWidth,
+  },
+  entryRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+    gap: 10,
+  },
+  rankCol: {
+    width: 34,
+    alignItems: 'center',
+  },
+  rankText: {
+    fontSize: 14,
+    fontWeight: '900',
+    fontVariant: ['tabular-nums'],
+  },
+  handleLine: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  entryHandle: {
+    fontSize: 14,
+    fontWeight: '800',
+  },
+  youPill: {
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 6,
+  },
+  youPillText: {
+    fontSize: 9,
+    fontWeight: '900',
+    letterSpacing: 0.5,
+  },
+  entryMeta: {
+    fontSize: 11,
+    marginTop: 2,
+  },
+  scoreCol: {
+    alignItems: 'flex-end',
+  },
+  entryScore: {
+    fontSize: 16,
+    fontWeight: '900',
+    fontVariant: ['tabular-nums'],
+  },
+  entryScoreUnit: {
+    fontSize: 10,
+    fontWeight: '700',
+  },
+  sectionHeader: {
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 1.2,
+    marginBottom: 4,
+  },
+  badgeIntro: {
+    fontSize: 12,
+    marginBottom: 10,
+    lineHeight: 17,
+  },
+  badgesGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
+  },
+  badgeTile: {
+    width: '48%',
+    flexGrow: 1,
+    borderRadius: 14,
+    borderWidth: 1,
+    padding: 12,
+  },
+  badgeTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 6,
+  },
+  badgeIcon: {
+    fontSize: 20,
+  },
+  badgeEarnedTag: {
+    fontSize: 9,
+    fontWeight: '900',
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 6,
+    overflow: 'hidden',
+  },
+  badgeTitle: {
+    fontSize: 13,
+    fontWeight: '800',
+  },
+  badgeDesc: {
+    fontSize: 11,
+    marginTop: 2,
+    lineHeight: 15,
+  },
+});

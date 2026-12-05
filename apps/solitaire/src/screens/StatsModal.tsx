@@ -16,7 +16,9 @@ import {
   AppTheme,
   CARD_BACK_LIST,
   CardBackId,
+  CHAMPION_BADGES,
   openStoreReviewPage,
+  PlayerIdentity,
   THEME_LIST,
   ThemeId,
 } from '@gamerboy/core';
@@ -30,7 +32,10 @@ export interface StatsModalProps {
   theme: AppTheme;
   settings: UserSettings;
   stats: PlayerStats;
+  identity: PlayerIdentity | null;
   onClose: () => void;
+  onOpenLeaderboard: () => void;
+  onRerollHandle: () => void;
   onOpenFeedback: () => void;
   onToggleDailyReminder: (enabled: boolean) => void;
   onUpdateSettings: (partial: Partial<UserSettings>) => void;
@@ -42,7 +47,10 @@ export function StatsModal({
   theme,
   settings,
   stats,
+  identity,
   onClose,
+  onOpenLeaderboard,
+  onRerollHandle,
   onOpenFeedback,
   onToggleDailyReminder,
   onUpdateSettings,
@@ -53,6 +61,7 @@ export function StatsModal({
       ? `${Math.round((stats.gamesWon / stats.gamesStarted) * 100)}%`
       : '—';
   const unlockedSet = new Set(stats.unlockedAchievements ?? []);
+  const championSet = new Set(stats.championBadges ?? []);
 
   const handleConfirmReset = () => {
     if (Platform.OS === 'web') {
@@ -119,6 +128,87 @@ export function StatsModal({
             contentContainerStyle={styles.scrollContent}
             showsVerticalScrollIndicator={false}
           >
+            {/* Studio Handle & Global Leaderboard Identity */}
+            {identity && (
+              <>
+                <Text style={[styles.sectionHeader, { color: theme.accent }]}>
+                  GAMERBOY STUDIO HANDLE
+                </Text>
+                <View
+                  style={[
+                    styles.settingsCard,
+                    {
+                      backgroundColor: theme.surface,
+                      borderColor: theme.surfaceBorder,
+                      marginBottom: 20,
+                    },
+                  ]}
+                >
+                  <View style={styles.settingRow}>
+                    <View style={{ flex: 1 }}>
+                      <Text
+                        style={[styles.settingTitle, { color: theme.textPrimary }]}
+                        numberOfLines={1}
+                      >
+                        {identity.handle}
+                      </Text>
+                      <Text
+                        style={[styles.settingSub, { color: theme.textMuted }]}
+                      >
+                        Anonymous leaderboard name • No account needed
+                      </Text>
+                    </View>
+                    <Pressable
+                      onPress={onRerollHandle}
+                      style={({ pressed }) => [
+                        styles.rerollPill,
+                        {
+                          backgroundColor: theme.accentSoft,
+                          borderColor: theme.accent,
+                          opacity: pressed ? 0.7 : 1,
+                        },
+                      ]}
+                    >
+                      <Text style={[styles.rerollPillText, { color: theme.accent }]}>
+                        🎲 Reroll
+                      </Text>
+                    </Pressable>
+                  </View>
+
+                  <View
+                    style={[
+                      styles.divider,
+                      { backgroundColor: theme.surfaceBorder },
+                    ]}
+                  />
+
+                  <Pressable
+                    onPress={onOpenLeaderboard}
+                    style={({ pressed }) => [
+                      styles.settingRow,
+                      { opacity: pressed ? 0.7 : 1 },
+                    ]}
+                  >
+                    <View style={{ flex: 1 }}>
+                      <Text
+                        style={[styles.settingTitle, { color: theme.textPrimary }]}
+                      >
+                        🌍 View Global Leaderboard
+                      </Text>
+                      <Text
+                        style={[styles.settingSub, { color: theme.textMuted }]}
+                      >
+                        Daily &amp; Weekly Top 50 rankings and Champion badges
+                      </Text>
+                    </View>
+                    <Text style={{ color: theme.accent, fontSize: 18, fontWeight: '700' }}>
+                      ›
+                    </Text>
+                  </Pressable>
+                </View>
+              </>
+            )}
+
             {/* Lifetime Statistics Grid */}
             <Text style={[styles.sectionHeader, { color: theme.accent }]}>
               LIFETIME PERFORMANCE
@@ -175,6 +265,70 @@ export function StatsModal({
             <View style={styles.badgesGrid}>
               {ACHIEVEMENTS.map((badge) => {
                 const earned = unlockedSet.has(badge.id);
+                return (
+                  <View
+                    key={badge.id}
+                    style={[
+                      styles.badgeTile,
+                      {
+                        backgroundColor: theme.surface,
+                        borderColor: earned ? theme.accent : theme.surfaceBorder,
+                        opacity: earned ? 1 : 0.56,
+                      },
+                    ]}
+                  >
+                    <View style={styles.badgeTopRow}>
+                      <Text style={styles.badgeIcon}>
+                        {earned ? badge.icon : '🔒'}
+                      </Text>
+                      {earned && (
+                        <Text
+                          style={[
+                            styles.badgeEarnedTag,
+                            {
+                              color: theme.accent,
+                              backgroundColor: theme.accentSoft,
+                            },
+                          ]}
+                        >
+                          EARNED
+                        </Text>
+                      )}
+                    </View>
+                    <Text
+                      style={[styles.badgeTitle, { color: theme.textPrimary }]}
+                      numberOfLines={1}
+                    >
+                      {badge.title}
+                    </Text>
+                    <Text
+                      style={[styles.badgeDesc, { color: theme.textMuted }]}
+                      numberOfLines={2}
+                    >
+                      {badge.description}
+                    </Text>
+                  </View>
+                );
+              })}
+            </View>
+
+            {/* Global Champion Badges */}
+            <View style={styles.sectionHeaderRow}>
+              <Text
+                style={[
+                  styles.sectionHeader,
+                  { color: theme.accent, marginBottom: 0 },
+                ]}
+              >
+                GLOBAL CHAMPION BADGES
+              </Text>
+              <Text style={[styles.sectionCounter, { color: theme.textSecondary }]}>
+                {championSet.size} / {CHAMPION_BADGES.length} Earned
+              </Text>
+            </View>
+            <View style={styles.badgesGrid}>
+              {CHAMPION_BADGES.map((badge) => {
+                const earned = championSet.has(badge.id);
                 return (
                   <View
                     key={badge.id}
@@ -939,5 +1093,15 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '600',
     textDecorationLine: 'underline',
+  },
+  rerollPill: {
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    borderRadius: 9,
+    borderWidth: 1,
+  },
+  rerollPillText: {
+    fontSize: 12,
+    fontWeight: '800',
   },
 });

@@ -56,9 +56,9 @@ Living backlog. Agents: surface the open items here at the end of each GamerBoy 
 ## 🔧 Shared platform
 - [x] Default TestFlight ship script (`npm run testflight` → `eas build -p ios --profile production --auto-submit`)
 - [x] `expo-updates` / `eas update` configured (`npm run ota` for instant OTA JS/UI patches)
-- [ ] **Global Daily & Weekly Leaderboards + Top-X Badges** (Cloudflare Worker + D1, shared across all GamerBoy games):
+- [x] **Global Daily & Weekly Leaderboards + Top-X Badges** (`gamerboy-leaderboards` Worker + D1, shared across all GamerBoy games via `@gamerboy/core`):
   - Generated Studio Handles (`Adjective + Noun + ##`, e.g. `VelvetAce42`) with 1-tap Reroll — zero login, zero UGC moderation risk
-  - Daily & Weekly boards + exclusive Top-X Champion badges (Daily #1 / Top 10 / Top 50, Weekly #1 / Top 10)
+  - Daily & Weekly Top 50 boards + permanent Top-X Champion badges (Daily #1 / Top 10 / Top 50, Weekly #1 / Top 10)
 - [ ] `@gamerboy/multiplayer` transport implementation (Cloudflare Durable Objects — on hold)
 - [ ] Revenue connector: AdMob → God Mode ledger income
 

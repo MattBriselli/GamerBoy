@@ -5,3 +5,6 @@ export * from './storage';
 export * from './feedback';
 export * from './FeedbackModal';
 export * from './telemetry';
+export * from './handleGenerator';
+export * from './identity';
+export * from './leaderboard';

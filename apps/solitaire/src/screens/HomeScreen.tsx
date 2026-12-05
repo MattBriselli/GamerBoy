@@ -23,11 +23,13 @@ export interface HomeScreenProps {
   theme: AppTheme;
   settings: UserSettings;
   stats: PlayerStats;
+  playerHandle?: string;
   savedGame: GameState | null;
   onResumeGame: () => void;
   onStartWinningDeal: () => void;
   onStartStandardDeal: () => void;
   onOpenDailyChallenge: () => void;
+  onOpenLeaderboard: () => void;
   onOpenStats: () => void;
   onOpenFeedback: () => void;
   onChangeDrawMode: (mode: DrawMode) => void;
@@ -54,11 +56,13 @@ export function HomeScreen({
   theme,
   settings,
   stats,
+  playerHandle,
   savedGame,
   onResumeGame,
   onStartWinningDeal,
   onStartStandardDeal,
   onOpenDailyChallenge,
+  onOpenLeaderboard,
   onOpenStats,
   onOpenFeedback,
   onChangeDrawMode,
@@ -237,6 +241,56 @@ export function HomeScreen({
                     ]}
                   >
                     {isTodayCompleted ? 'CROWNED' : 'PLAY'}
+                  </Text>
+                </View>
+              </View>
+            </Pressable>
+
+            {/* Global Leaderboard Card */}
+            <Pressable
+              onPress={onOpenLeaderboard}
+              style={({ pressed }) => [
+                styles.secondaryCard,
+                {
+                  backgroundColor: theme.surface,
+                  borderColor: theme.surfaceBorder,
+                  opacity: pressed ? 0.85 : 1,
+                },
+              ]}
+            >
+              <View style={styles.cardLeftRow}>
+                <View
+                  style={[
+                    styles.iconCircle,
+                    { backgroundColor: theme.accentSoft },
+                  ]}
+                >
+                  <Text style={{ fontSize: 20 }}>🌍</Text>
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.cardTitle, { color: theme.textPrimary }]}>
+                    Global Leaderboard
+                  </Text>
+                  <Text style={[styles.cardSubtitle, { color: theme.textSecondary }]}>
+                    {playerHandle
+                      ? `Playing as ${playerHandle}${
+                          (stats.championBadges?.length ?? 0) > 0
+                            ? ` • ${stats.championBadges.length} champion ${
+                                stats.championBadges.length === 1 ? 'badge' : 'badges'
+                              }`
+                            : ''
+                        }`
+                      : 'Daily & Weekly Top 50 standings'}
+                  </Text>
+                </View>
+                <View
+                  style={[
+                    styles.statusTag,
+                    { backgroundColor: theme.accentSoft },
+                  ]}
+                >
+                  <Text style={[styles.statusTagText, { color: theme.accent }]}>
+                    RANKS
                   </Text>
                 </View>
               </View>

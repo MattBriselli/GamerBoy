@@ -31,6 +31,7 @@ export interface PlayerStats {
   completedDailyDates: string[];
   recentSeeds: number[];
   unlockedAchievements: string[];
+  championBadges: string[];
   reviewPromptHandled: boolean;
 }
 
@@ -58,6 +59,7 @@ export const DEFAULT_STATS: PlayerStats = {
   completedDailyDates: [],
   recentSeeds: [],
   unlockedAchievements: [],
+  championBadges: [],
   reviewPromptHandled: false,
 };
 

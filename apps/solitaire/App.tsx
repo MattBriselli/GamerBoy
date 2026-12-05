@@ -3,11 +3,17 @@ import { ActivityIndicator, Alert, StyleSheet, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import {
+  ChampionBadgeId,
   FeedbackModal,
   type GamerBoyTelemetryEvent,
+  loadOrCreatePlayerIdentity,
+  PlayerIdentity,
   randomSeed,
+  rerollPlayerHandle,
   resolveTheme,
   sendGamerBoyTelemetry,
+  submitLeaderboardScore,
+  syncPlayerHandle,
   THEMES,
   ThemeId,
   trackReviewPrompt,
@@ -22,6 +28,7 @@ import { DealType, DrawMode, GameState } from './src/engine/types';
 import { DailyScreen } from './src/screens/DailyScreen';
 import { GameScreen } from './src/screens/GameScreen';
 import { HomeScreen } from './src/screens/HomeScreen';
+import { LeaderboardModal } from './src/screens/LeaderboardModal';
 import { StatsModal } from './src/screens/StatsModal';
 import {
   DEFAULT_SETTINGS,
@@ -53,18 +60,47 @@ export default function App() {
   const [settings, setSettings] = useState<UserSettings>(DEFAULT_SETTINGS);
   const [stats, setStats] = useState<PlayerStats>(DEFAULT_STATS);
   const [activeGame, setActiveGame] = useState<GameState | null>(null);
+  const [identity, setIdentity] = useState<PlayerIdentity | null>(null);
   const [statsModalVisible, setStatsModalVisible] = useState(false);
+  const [leaderboardModalVisible, setLeaderboardModalVisible] = useState(false);
   const [feedbackModalVisible, setFeedbackModalVisible] = useState(false);
   const [reviewPromptVisible, setReviewPromptVisible] = useState(false);
   const [newlyUnlockedBadges, setNewlyUnlockedBadges] = useState<AchievementDef[]>([]);
   const settingsRef = useRef<UserSettings>(DEFAULT_SETTINGS);
   const statsRef = useRef<PlayerStats>(DEFAULT_STATS);
+  const identityRef = useRef<PlayerIdentity | null>(null);
 
   const handleOpenFeedback = useCallback(() => {
     setStatsModalVisible(false);
+    setLeaderboardModalVisible(false);
     setReviewPromptVisible(false);
     // Slight delay when transitioning from another modal so iOS doesn't drop presentation
     setTimeout(() => setFeedbackModalVisible(true), 180);
+  }, []);
+
+  const handleOpenLeaderboardFromStats = useCallback(() => {
+    setStatsModalVisible(false);
+    setTimeout(() => setLeaderboardModalVisible(true), 180);
+  }, []);
+
+  const mergeChampionBadges = useCallback((incoming: ChampionBadgeId[]) => {
+    if (!incoming || incoming.length === 0) return;
+    setStats((prev) => {
+      const existing = prev.championBadges ?? [];
+      const merged = Array.from(new Set([...existing, ...incoming]));
+      if (merged.length === existing.length) return prev;
+      const next: PlayerStats = { ...prev, championBadges: merged };
+      statsRef.current = next;
+      saveStats(next);
+      return next;
+    });
+  }, []);
+
+  const handleRerollHandle = useCallback(async () => {
+    const next = await rerollPlayerHandle(identityRef.current ?? undefined);
+    identityRef.current = next;
+    setIdentity(next);
+    void syncPlayerHandle(next.playerId, next.handle);
   }, []);
 
   const markReviewPromptHandled = useCallback(() => {
@@ -81,8 +117,13 @@ export default function App() {
   // Hydrate persisted state on cold boot
   useEffect(() => {
     configureDailyReminderHandler();
-    Promise.all([loadSettings(), loadStats(), loadActiveGame()])
-      .then(([loadedSettings, loadedStats, loadedGame]) => {
+    Promise.all([
+      loadSettings(),
+      loadStats(),
+      loadActiveGame(),
+      loadOrCreatePlayerIdentity(),
+    ])
+      .then(([loadedSettings, loadedStats, loadedGame, loadedIdentity]) => {
         // Backfill achievements for returning players with existing stats
         const { unlockedIds } = evaluateAchievements(loadedStats);
         const reconciledStats: PlayerStats =
@@ -94,9 +135,11 @@ export default function App() {
         }
         settingsRef.current = loadedSettings;
         statsRef.current = reconciledStats;
+        identityRef.current = loadedIdentity;
         setSettings(loadedSettings);
         setStats(reconciledStats);
         setActiveGame(loadedGame);
+        setIdentity(loadedIdentity);
       })
       .finally(() => setHydrated(true));
   }, []);
@@ -323,7 +366,24 @@ export default function App() {
       ),
     ];
     sendGamerBoyTelemetry(winEvents);
-  }, []);
+
+    const activeIdentity = identityRef.current;
+    if (activeIdentity && finalGame.score > 0) {
+      void submitLeaderboardScore({
+        game: 'solitaire',
+        playerId: activeIdentity.playerId,
+        handle: activeIdentity.handle,
+        score: finalGame.score,
+        timeSeconds: Math.max(8, finalGame.elapsedSeconds),
+        moves: Math.max(52, finalGame.moves),
+        dayKey: finalGame.dailyDate,
+      }).then((res) => {
+        if (res?.badges?.length) {
+          mergeChampionBadges(res.badges);
+        }
+      });
+    }
+  }, [mergeChampionBadges]);
 
   const handleResetStats = useCallback(() => {
     setNewlyUnlockedBadges([]);
@@ -354,11 +414,13 @@ export default function App() {
           theme={theme}
           settings={settings}
           stats={stats}
+          playerHandle={identity?.handle}
           savedGame={activeGame && !activeGame.isWon ? activeGame : null}
           onResumeGame={() => setRoute('game')}
           onStartWinningDeal={() => startDeal('winning')}
           onStartStandardDeal={() => startDeal('standard')}
           onOpenDailyChallenge={() => setRoute('daily')}
+          onOpenLeaderboard={() => setLeaderboardModalVisible(true)}
           onOpenStats={() => setStatsModalVisible(true)}
           onOpenFeedback={() => setFeedbackModalVisible(true)}
           onChangeDrawMode={(drawMode: DrawMode) => updateSettings({ drawMode })}
@@ -388,7 +450,11 @@ export default function App() {
           leftHanded={settings.leftHanded ?? false}
           highScore={stats.highScore}
           newlyUnlockedBadges={newlyUnlockedBadges}
-          isPaused={statsModalVisible || feedbackModalVisible}
+          isPaused={
+            statsModalVisible ||
+            leaderboardModalVisible ||
+            feedbackModalVisible
+          }
           onUpdateGame={handleUpdateGame}
           onGameWon={handleGameWon}
           onNewWinningDeal={() => startDeal('winning')}
@@ -419,11 +485,24 @@ export default function App() {
         theme={theme}
         settings={settings}
         stats={stats}
+        identity={identity}
         onClose={() => setStatsModalVisible(false)}
+        onOpenLeaderboard={handleOpenLeaderboardFromStats}
+        onRerollHandle={() => void handleRerollHandle()}
         onOpenFeedback={handleOpenFeedback}
         onToggleDailyReminder={handleToggleDailyReminder}
         onUpdateSettings={updateSettings}
         onResetStats={handleResetStats}
+      />
+
+      <LeaderboardModal
+        visible={leaderboardModalVisible}
+        theme={theme}
+        identity={identity}
+        earnedBadges={stats.championBadges ?? []}
+        onClose={() => setLeaderboardModalVisible(false)}
+        onRerollHandle={handleRerollHandle}
+        onBadgesSynced={mergeChampionBadges}
       />
 
       <ReviewPromptModal
