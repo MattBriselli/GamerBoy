@@ -449,7 +449,7 @@ export const GameBoard = memo(function GameBoard({
         if (!active || active.hit?.type !== 'card') return;
 
         const dist = Math.hypot(g.dx, g.dy);
-        if (!active.dragging && dist >= 6) {
+        if (!active.dragging && dist >= 8) {
           active.dragging = true;
           const ids = active.basePositions.map((b) => b.id);
           for (const b of active.basePositions) {
@@ -504,7 +504,6 @@ export const GameBoard = memo(function GameBoard({
 
         if (!active || !active.hit) return;
 
-        const dist = Math.hypot(g.dx, g.dy);
         const {
           game: curGame,
           metrics: m,
@@ -514,8 +513,8 @@ export const GameBoard = memo(function GameBoard({
           onDropMove: triggerDrop,
         } = latestRef.current;
 
-        // Tap (< 7px movement)
-        if (!active.dragging || dist < 7) {
+        // Tap (never crossed drag threshold)
+        if (!active.dragging) {
           setDraggingIds([]);
           if (active.hit.type === 'stock') {
             triggerStock();

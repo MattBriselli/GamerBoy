@@ -63,23 +63,30 @@ export default function App() {
     });
   }, []);
 
-  const recordNewDealStarted = useCallback((seedUsed?: number) => {
-    setStats((prev) => {
-      const recentSeeds = seedUsed
-        ? [...prev.recentSeeds.filter((s) => s !== seedUsed), seedUsed].slice(-20)
-        : prev.recentSeeds;
-      const next: PlayerStats = {
-        ...prev,
-        gamesStarted: prev.gamesStarted + 1,
-        recentSeeds,
-      };
-      saveStats(next);
-      return next;
-    });
-  }, []);
+  const recordNewDealStarted = useCallback(
+    (seedUsed?: number, resetStreak: boolean = false) => {
+      setStats((prev) => {
+        const recentSeeds = seedUsed
+          ? [...prev.recentSeeds.filter((s) => s !== seedUsed), seedUsed].slice(-20)
+          : prev.recentSeeds;
+        const next: PlayerStats = {
+          ...prev,
+          gamesStarted: prev.gamesStarted + 1,
+          currentStreak: resetStreak ? 0 : prev.currentStreak,
+          recentSeeds,
+        };
+        saveStats(next);
+        return next;
+      });
+    },
+    []
+  );
 
   const startDeal = useCallback(
     (dealType: DealType, customSeed?: number, dailyDate?: string): GameState => {
+      const abandonedActiveGame = Boolean(
+        activeGame && !activeGame.isWon && activeGame.moves > 0
+      );
       const drawMode = settings.drawMode;
       let seed = customSeed;
       if (seed === undefined) {
@@ -100,11 +107,11 @@ export default function App() {
       });
 
       setActiveGame(freshGame);
-      recordNewDealStarted(seed);
+      recordNewDealStarted(seed, abandonedActiveGame);
       setRoute('game');
       return freshGame;
     },
-    [settings.drawMode, stats.recentSeeds, recordNewDealStarted]
+    [activeGame, settings.drawMode, stats.recentSeeds, recordNewDealStarted]
   );
 
   const handleUpdateGame = useCallback(
@@ -201,6 +208,7 @@ export default function App() {
           theme={theme}
           hapticsEnabled={settings.hapticsEnabled}
           highScore={stats.highScore}
+          isPaused={statsModalVisible}
           onUpdateGame={handleUpdateGame}
           onGameWon={handleGameWon}
           onNewWinningDeal={() => startDeal('winning')}

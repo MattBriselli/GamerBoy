@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AppState,
   Modal,
   Pressable,
   StyleSheet,
@@ -36,6 +37,7 @@ export interface GameScreenProps {
   theme: AppTheme;
   hapticsEnabled: boolean;
   highScore: number;
+  isPaused?: boolean;
   onUpdateGame: (updater: (prev: GameState) => GameState) => void;
   onGameWon: (finalGame: GameState) => void;
   onNewWinningDeal: () => GameState;
@@ -52,6 +54,7 @@ export function GameScreen({
   theme,
   hapticsEnabled,
   highScore,
+  isPaused = false,
   onUpdateGame,
   onGameWon,
   onNewWinningDeal,
@@ -65,6 +68,7 @@ export function GameScreen({
   const [dealMenuVisible, setDealMenuVisible] = useState(false);
   const [elevatedIds, setElevatedIds] = useState<ReadonlySet<string>>(EMPTY_SET);
   const [liveSeconds, setLiveSeconds] = useState(game.elapsedSeconds);
+  const [isAppActive, setIsAppActive] = useState(AppState.currentState === 'active');
 
   const wonReportedSeedRef = useRef<string | null>(null);
   const latestGameRef = useRef(game);
@@ -83,21 +87,40 @@ export function GameScreen({
     const winKey = `${game.seed}:${game.moves}`;
     if (game.isWon && wonReportedSeedRef.current !== winKey) {
       wonReportedSeedRef.current = winKey;
+      setIsAutoCompleting(false);
       triggerSuccessHaptic(hapticsEnabled);
       onGameWon({ ...game, elapsedSeconds: liveSecondsRef.current });
     }
   }, [game.isWon, game, hapticsEnabled, onGameWon]);
 
+  // Pause timer and flush elapsed seconds when app backgrounds
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (nextState) => {
+      const active = nextState === 'active';
+      setIsAppActive(active);
+      if (!active) {
+        const cur = latestGameRef.current;
+        if (!cur.isWon && liveSecondsRef.current !== cur.elapsedSeconds) {
+          onUpdateGame((prev) => ({
+            ...prev,
+            elapsedSeconds: liveSecondsRef.current,
+          }));
+        }
+      }
+    });
+    return () => sub.remove();
+  }, [onUpdateGame]);
+
   const hasMoves = game.moves > 0;
 
   // Lightweight local 1-second clock — updates TopHud ONLY without re-rendering GameBoard!
   useEffect(() => {
-    if (game.isWon || !hasMoves || dealMenuVisible) return;
+    if (game.isWon || !hasMoves || dealMenuVisible || isPaused || !isAppActive) return;
     const timer = setInterval(() => {
       setLiveSeconds((s) => s + 1);
     }, 1000);
     return () => clearInterval(timer);
-  }, [game.isWon, hasMoves, dealMenuVisible]);
+  }, [game.isWon, hasMoves, dealMenuVisible, isPaused, isAppActive]);
 
   // Auto-clear hint highlight after 3.2s
   useEffect(() => {

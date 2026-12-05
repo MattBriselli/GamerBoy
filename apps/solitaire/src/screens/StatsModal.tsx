@@ -1,6 +1,8 @@
 import React from 'react';
 import {
+  Alert,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -37,6 +39,27 @@ export function StatsModal({
     stats.gamesStarted > 0
       ? `${Math.round((stats.gamesWon / stats.gamesStarted) * 100)}%`
       : '—';
+
+  const handleConfirmReset = () => {
+    if (Platform.OS === 'web') {
+      const ok =
+        typeof window !== 'undefined'
+          ? window.confirm(
+              'Reset all lifetime statistics, streaks, and Daily Challenge crowns?'
+            )
+          : true;
+      if (ok) onResetStats();
+      return;
+    }
+    Alert.alert(
+      'Reset Statistics?',
+      'This will permanently clear your wins, streaks, best times, and Daily Challenge crowns.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Reset', style: 'destructive', onPress: onResetStats },
+      ]
+    );
+  };
 
   return (
     <Modal
@@ -278,7 +301,7 @@ export function StatsModal({
 
             {/* Reset Stats */}
             {stats.gamesStarted > 0 && (
-              <Pressable onPress={onResetStats} style={styles.resetBtn}>
+              <Pressable onPress={handleConfirmReset} style={styles.resetBtn}>
                 <Text style={[styles.resetText, { color: theme.textMuted }]}>
                   Reset Lifetime Statistics
                 </Text>

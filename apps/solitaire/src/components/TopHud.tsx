@@ -34,7 +34,9 @@ export function TopHud({
 }: TopHudProps) {
   const modeLabel =
     dealType === 'daily'
-      ? `DAILY • ${dailyDate?.slice(5) ?? ''}`
+      ? dailyDate
+        ? dailyDate.slice(5).replace('-', '/')
+        : 'DAILY'
       : dealType === 'winning'
       ? 'WINNING'
       : 'CLASSIC';
@@ -74,7 +76,10 @@ export function TopHud({
             { backgroundColor: theme.accentSoft, borderColor: theme.surfaceBorder },
           ]}
         >
-          <Text style={[styles.modeBadgeText, { color: theme.accent }]}>
+          <Text
+            style={[styles.modeBadgeText, { color: theme.accent }]}
+            numberOfLines={1}
+          >
             {modeLabel} • D{drawMode}
           </Text>
         </View>
@@ -118,7 +123,8 @@ const styles = StyleSheet.create({
   leftGroup: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 6,
+    flexShrink: 1,
   },
   menuButton: {
     paddingHorizontal: 10,
@@ -144,7 +150,8 @@ const styles = StyleSheet.create({
   statsGroup: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 14,
+    gap: 10,
+    flexShrink: 0,
   },
   metricCol: {
     alignItems: 'flex-end',
