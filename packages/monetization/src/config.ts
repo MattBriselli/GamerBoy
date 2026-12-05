@@ -73,9 +73,10 @@ export interface StudioGameEntry {
 export const STUDIO_GAMES: StudioGameEntry[] = [
   {
     id: 'solitaire',
-    name: 'GamerBoy Solitaire',
+    name: 'GB Solitaire',
     tagline: 'Modern Classic Klondike & Daily Crowns',
     icon: '♠️',
+    iosUrl: 'https://apps.apple.com/app/id6843199668',
     status: 'live',
   },
   {

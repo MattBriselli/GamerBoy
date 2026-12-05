@@ -48,20 +48,16 @@ export function AdBanner({
   }, []);
 
   if (!isNativeAdMobAvailable || sdkState.failed) {
-    return (
-      <FallbackBanner theme={theme} placement={placement} compact={compact} />
-    );
+    if (__DEV__) {
+      return (
+        <FallbackBanner theme={theme} placement={placement} compact={compact} />
+      );
+    }
+    return null;
   }
 
   if (!sdkState.ready || !sdkState.gma) {
-    return (
-      <View
-        style={[
-          styles.nativeContainer,
-          { backgroundColor: theme.surface, borderTopColor: theme.surfaceBorder },
-        ]}
-      />
-    );
+    return null;
   }
 
   const { BannerAd: NativeBannerAd, BannerAdSize, TestIds } = sdkState.gma;

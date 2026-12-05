@@ -21,6 +21,7 @@ Living backlog. Agents: surface the open items here at the end of each GamerBoy 
 - [x] Android Solitaire app (`ca-app-pub-9445578878788319~1228453500`) + Banner (`…/8260444915`) live in `app.json` & `eas.json`
 - [x] iOS Solitaire app (`ca-app-pub-9445578878788319~1591533120`) + Banner (`…/2666821975`) live in `app.json` & `eas.json`
 - [x] Publish `docs/app-ads.txt` with real pub ID & restore AdMob disclosures in `docs/privacy-policy.html`
+- [x] Gameplay-only banners (no Home/Daily/Settings ads), silent non-interrupting audio/PiP (`setAppMuted`, `setAppVolume(0)`, `setAudioSessionIsApplicationManaged`), and clean null collapse on offline/no-fill
 - [ ] **On hold (banner-only for now):** enable interstitial + rewarded by adding env vars in `eas.json` — no code change needed
   - Android: `…/7083415417` (interstitial), `…/4704664089` (rewarded)
   - iOS: create interstitial/rewarded units in AdMob if/when desired
@@ -49,9 +50,8 @@ Living backlog. Agents: surface the open items here at the end of each GamerBoy 
 
 ## 🃏 Studio Cadence: 1 App / Week (reusing shared packages, `GB <Game>` display names)
 - [x] **Week 1:** `GB Solitaire` (`apps/solitaire`) — submitted to iOS App Store, TestFlight default enabled
-- [ ] **Week 2:** `GB FreeCell` (`apps/freecell`) + turn on cross-app promotion shelf
-- [ ] **Week 3:** `GB Spider` (`apps/spider`) + expand cross-app promotion shelf
-- [ ] **Week 4+:** Next classic (e.g., `GB TriPeaks` / `GB Sudoku` / `GB Minesweeper`)
+- [ ] **Week 2 (Sunday):** Game #2 (TBD — pick something exciting!) + turn on cross-app promotion shelf
+- [ ] **Week 3+:** Additional `GB <Game>` classics + expand cross-app promotion shelf
 
 ## 🔧 Shared platform
 - [x] Default TestFlight ship script (`npm run testflight` → `eas build -p ios --profile production --auto-submit`)
