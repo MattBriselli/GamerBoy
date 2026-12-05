@@ -23,7 +23,9 @@ import { BottomToolbar } from '../components/BottomToolbar';
 import { GameBoard } from '../components/GameBoard';
 import { formatDuration, TopHud } from '../components/TopHud';
 import { VictoryCascade } from '../components/VictoryCascade';
+import { SOLITAIRE_AD_UNITS } from '../config/ads';
 import { AchievementDef } from '../engine/achievements';
+import { AdBanner } from '@gamerboy/monetization';
 import {
   canAutoComplete,
   drawOrRecycleStock,
@@ -387,7 +389,7 @@ export function GameScreen({
 
   return (
     <LinearGradient colors={theme.tableGradient} style={styles.gradient}>
-      <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right', 'bottom']}>
+      <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
         <TopHud
           theme={theme}
           score={game.score}
@@ -429,6 +431,10 @@ export function GameScreen({
           onUndoPress={handleUndo}
           onAutoCompletePress={() => setIsAutoCompleting(true)}
         />
+
+        <SafeAreaView edges={['bottom']} style={{ backgroundColor: theme.surface }}>
+          <AdBanner config={SOLITAIRE_AD_UNITS} theme={theme} placement="game" compact />
+        </SafeAreaView>
       </SafeAreaView>
 
       {/* Pause Overlay — obscures cards while the timer is frozen */}

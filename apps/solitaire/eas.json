@@ -17,7 +17,11 @@
     },
     "production": {
       "autoIncrement": true,
-      "channel": "production"
+      "channel": "production",
+      "env": {
+        "EXPO_PUBLIC_ADMOB_IOS_BANNER_ID": "ca-app-pub-9445578878788319/2666821975",
+        "EXPO_PUBLIC_ADMOB_ANDROID_BANNER_ID": "ca-app-pub-9445578878788319/8260444915"
+      }
     }
   },
   "submit": {

@@ -16,17 +16,16 @@ Living backlog. Agents: surface the open items here at the end of each GamerBoy 
 - [ ] Apply for production access after 14 days
 - [ ] Decide feature graphic tagline ("Every deal winnable" vs. "Winnable deals on demand")
 
-## 💰 Monetization (AdMob — Preserved on `feature/admob-monetization` for v1.1+)
+## 💰 Monetization (AdMob — Banner-Only Live on `main`!)
 - [x] Create AdMob account (publisher `pub-9445578878788319`) — payments/tax profile still to confirm
-- [x] Add Solitaire (Android) as unpublished app (`ca-app-pub-9445578878788319~1228453500`); create banner, interstitial, rewarded units
-- [x] Android banner live via EAS env `EXPO_PUBLIC_ADMOB_ANDROID_BANNER_ID` (`…/8260444915`); real Android App ID in `app.json`
-- [ ] **On hold (banner-only for now):** enable interstitial + rewarded by setting EAS env vars and rebuilding — no code change needed
-  - `EXPO_PUBLIC_ADMOB_ANDROID_INTERSTITIAL_ID=ca-app-pub-9445578878788319/7083415417`
-  - `EXPO_PUBLIC_ADMOB_ANDROID_REWARDED_ID=ca-app-pub-9445578878788319/4704664089`
-- [ ] iOS: create iOS AdMob app + units, replace test `iosAppId` in `app.json` (when Apple account is paid)
-- [x] Publish `docs/app-ads.txt` with real pub ID
-- [ ] After Play listing is live: link app to store in AdMob
-- [ ] GDPR/UK consent message in AdMob Privacy & messaging
+- [x] Android Solitaire app (`ca-app-pub-9445578878788319~1228453500`) + Banner (`…/8260444915`) live in `app.json` & `eas.json`
+- [x] iOS Solitaire app (`ca-app-pub-9445578878788319~1591533120`) + Banner (`…/2666821975`) live in `app.json` & `eas.json`
+- [x] Publish `docs/app-ads.txt` with real pub ID & restore AdMob disclosures in `docs/privacy-policy.html`
+- [ ] **On hold (banner-only for now):** enable interstitial + rewarded by adding env vars in `eas.json` — no code change needed
+  - Android: `…/7083415417` (interstitial), `…/4704664089` (rewarded)
+  - iOS: create interstitial/rewarded units in AdMob if/when desired
+- [ ] After App Store / Play Store listings are live: link apps to stores in AdMob
+- [ ] GDPR/UK consent message in AdMob Privacy & messaging + update App Store Connect Privacy ("Contains Ads" / Advertising Data) before submitting ad-enabled build to App Store Review
 
 ## 🍎 iOS (Submitted — Waiting for Review!)
 - [x] Apple Developer Program ($107.79 total: $99.00 + $8.79 tax, Order W1635373831, 2026-12-04 — logged in God Mode ledger)
