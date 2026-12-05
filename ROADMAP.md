@@ -38,19 +38,24 @@ Living backlog. Agents: surface the open items here at the end of each GamerBoy 
 - [x] Achievements / win-streak badges (10 badges + victory unlock pills + Stats gallery)
 - [x] More card backs & felts (6 table felts + 6 selectable card backs)
 - [x] Shareable win result + Play Custom Seed # (friends can race the exact same seed)
+- [x] Native In-App Review prompt (`expo-store-review` triggered after milestone wins — 3rd, 10th, 25th win)
+- [ ] Pre-prompt review/feedback dialogues (friendly in-app feedback + review flow compliant with Apple HIG / Play policy)
 - [ ] Daily streak reminders (local notifications via `expo-notifications`)
 - [ ] Same-Seed Race multiplayer (needs `@gamerboy/multiplayer` transport)
 
-## 🃏 New games (each its own app, reusing packages)
-- [ ] Game #2: GamerBoy FreeCell (`apps/freecell`)
-- [ ] Game #3: GamerBoy Spider (`apps/spider`)
-- [ ] Turn on cross-promo shelf entries as each ships
+## 🃏 Studio Cadence: 1 App / Week (reusing shared packages)
+- [x] **Week 1:** GamerBoy Solitaire (`apps/solitaire`) — submitted to iOS App Store, TestFlight default enabled
+- [ ] **Week 2:** GamerBoy FreeCell (`apps/freecell`) + turn on cross-app promotion shelf
+- [ ] **Week 3:** GamerBoy Spider (`apps/spider`) + expand cross-app promotion shelf
+- [ ] **Week 4+:** Next classic (e.g., TriPeaks / Pyramid / Sudoku / Minesweeper)
 
 ## 🔧 Shared platform
+- [x] Default TestFlight ship script (`npm run testflight` → `eas build -p ios --profile production --auto-submit`)
 - [ ] Add `expo-updates` / `eas update` for instant OTA JS/UI patches (no store review needed)
 - [ ] `@gamerboy/multiplayer` transport implementation (Cloudflare Durable Objects)
 - [ ] Revenue connector: AdMob → God Mode ledger income
 
 ## 📣 Portfolio & Discovery
 - [x] Showcase GamerBoy on the Personal Website (`index.html`, `llms.txt`, `resume.json`) with App Store link
-- [ ] Build dedicated landing page / ASO & launch distribution (Reddit, HN, indie communities, in-app review prompt)
+- [ ] Build dedicated landing page / ASO & launch distribution (Reddit, HN, indie communities)
+- [ ] Apple Search Ads (later — test free \$100 Apple credit on exact-match `"solitaire no ads"` / `"ad free solitaire"`)

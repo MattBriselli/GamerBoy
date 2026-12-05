@@ -26,6 +26,7 @@ import {
   saveStats,
   UserSettings,
 } from './src/storage/persistence';
+import { maybeRequestStoreReview } from './src/utils/storeReview';
 
 type ActiveRoute = 'home' | 'game' | 'daily';
 
@@ -181,6 +182,7 @@ export default function App() {
         unlockedAchievements: unlockedIds,
       };
       saveStats(next);
+      maybeRequestStoreReview(next.gamesWon);
       return next;
     });
   }, []);

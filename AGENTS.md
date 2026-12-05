@@ -34,6 +34,8 @@ Run lint and typecheck before declaring any task done.
 Use EAS to build, sign, and submit the app in the cloud (`eas build`, `eas submit`) and to ship over-the-air updates (`eas update`) — no local Xcode or Android Studio required. Run EAS CLI as `bunx eas-cli <command>` in Bun projects, or `npx eas-cli@latest <command>` otherwise; substitute that for bare `eas` in docs examples.
 Docs: https://docs.expo.dev/eas/index.md
 
+- **Matt's default iOS ship/preview workflow is TestFlight:** after shipping meaningful changes to an app, build and auto-submit to TestFlight via `npm run testflight` (`npx eas-cli@latest build --platform ios --profile production --auto-submit --non-interactive` when `EXPO_TOKEN` is configured, or provide the one-line command if auth is local). `eas.json` has `autoIncrement: true` on `production` so build numbers increment automatically.
+
 ## Rules
 
 - If `ios/` and `android/` directories do not exist, they are generated (Continuous Native Generation). Never create or edit them by hand — configure native behavior in `app.json` and config plugins.
