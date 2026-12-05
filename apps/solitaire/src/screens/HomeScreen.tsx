@@ -74,6 +74,29 @@ export function HomeScreen({
           contentContainerStyle={styles.scrollContent}
           showsVerticalScrollIndicator={false}
         >
+          {/* Top Utility Bar with Prominent Settings Button */}
+          <View style={styles.topUtilityRow}>
+            <View />
+            <Pressable
+              onPress={onOpenStats}
+              style={({ pressed }) => [
+                styles.settingsChip,
+                {
+                  backgroundColor: theme.surface,
+                  borderColor: theme.surfaceBorder,
+                  opacity: pressed ? 0.75 : 1,
+                },
+              ]}
+              accessibilityRole="button"
+              accessibilityLabel="Open Settings and Statistics"
+            >
+              <Text style={styles.settingsChipIcon}>⚙️</Text>
+              <Text style={[styles.settingsChipText, { color: theme.textPrimary }]}>
+                Settings
+              </Text>
+            </Pressable>
+          </View>
+
           {/* Brand Header & Hero Cards */}
           <View style={styles.heroSection}>
             <View style={styles.heroCardsCluster}>
@@ -254,7 +277,7 @@ export function HomeScreen({
               >
                 <Text style={{ fontSize: 20 }}>🏆</Text>
                 <Text style={[styles.halfCardTitle, { color: theme.textPrimary }]}>
-                  Stats & Style
+                  Stats &amp; Settings
                 </Text>
                 <Text style={[styles.halfCardSub, { color: theme.textMuted }]}>
                   {stats.gamesWon} wins • {stats.unlockedAchievements?.length ?? 0}/10 badges
@@ -386,6 +409,28 @@ const styles = StyleSheet.create({
     maxWidth: 500,
     width: '100%',
     alignSelf: 'center',
+  },
+  topUtilityRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 4,
+  },
+  settingsChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 999,
+    borderWidth: 1,
+  },
+  settingsChipIcon: {
+    fontSize: 14,
+  },
+  settingsChipText: {
+    fontSize: 13,
+    fontWeight: '700',
   },
   heroSection: {
     alignItems: 'center',

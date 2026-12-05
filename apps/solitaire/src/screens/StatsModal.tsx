@@ -100,7 +100,7 @@ export function StatsModal({
             ]}
           >
             <Text style={[styles.headerTitle, { color: theme.textPrimary }]}>
-              Stats & Table Style
+              Stats &amp; Settings
             </Text>
             <Pressable
               onPress={onClose}

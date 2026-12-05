@@ -41,7 +41,7 @@ export async function submitFeedback(
         category: submission.category,
         message: submission.message.trim(),
         contact: submission.contact?.trim() ?? '',
-        platform: `${Platform.OS} ${String(Platform.Version)}`,
+        platform: Platform.OS,
         extra: submission.extra ?? '',
       }),
     });
