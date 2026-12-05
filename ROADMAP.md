@@ -29,7 +29,7 @@ Living backlog. Agents: surface the open items here at the end of each GamerBoy 
 - [ ] GDPR/UK consent message in AdMob Privacy & messaging
 
 ## 🍎 iOS (In Progress)
-- [ ] Apple Developer Program ($99/yr) — log exact email receipt amount in God Mode ledger
+- [x] Apple Developer Program ($107.79 total: $99.00 + $8.79 tax, Order W1635373831, 2026-12-04 — logged in God Mode ledger)
 - [x] iOS App Store screenshots (`apps/solitaire/store/screenshots/ios-iphone/` 1320×2868 & `ios-ipad/` 2064×2752)
 - [ ] iOS build + App Store Connect listing + submission
 
