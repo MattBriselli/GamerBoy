@@ -12,6 +12,7 @@ import { PlayingCard } from '@gamerboy/card-kit';
 import {
   AppTheme,
   formatLocalDate,
+  openFeedbackEmail,
   THEME_LIST,
   ThemeId,
 } from '@gamerboy/core';
@@ -351,6 +352,25 @@ export function HomeScreen({
               </ScrollView>
             </View>
           </View>
+
+          {/* Subtle Feedback Footer */}
+          <Pressable
+            onPress={() =>
+              void openFeedbackEmail({
+                appName: 'GB Solitaire',
+                appVersion: '1.0.0',
+                extra: `Wins: ${stats.gamesWon} • Draw ${settings.drawMode}`,
+              })
+            }
+            style={({ pressed }) => [
+              styles.feedbackFooter,
+              { opacity: pressed ? 0.65 : 0.85 },
+            ]}
+          >
+            <Text style={[styles.feedbackFooterText, { color: theme.textMuted }]}>
+              ✉️ Send Feedback or Report a Bug
+            </Text>
+          </Pressable>
         </ScrollView>
       </SafeAreaView>
     </LinearGradient>
@@ -565,5 +585,14 @@ const styles = StyleSheet.create({
   themePillText: {
     fontSize: 11,
     fontWeight: '800',
+  },
+  feedbackFooter: {
+    marginTop: 18,
+    paddingVertical: 10,
+    alignItems: 'center',
+  },
+  feedbackFooterText: {
+    fontSize: 12,
+    fontWeight: '600',
   },
 });

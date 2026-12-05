@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "GamerBoy Solitaire",
+    "name": "GB Solitaire",
     "slug": "gamerboy",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -11,6 +11,7 @@
       "bundleIdentifier": "com.gamerboy.solitaire",
       "appStoreUrl": "https://apps.apple.com/app/id6843199668",
       "infoPlist": {
+        "CFBundleDisplayName": "GB Solitaire",
         "ITSAppUsesNonExemptEncryption": false
       }
     },

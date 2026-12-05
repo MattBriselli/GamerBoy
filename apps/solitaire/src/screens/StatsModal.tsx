@@ -16,6 +16,8 @@ import {
   AppTheme,
   CARD_BACK_LIST,
   CardBackId,
+  openFeedbackEmail,
+  openStoreReviewPage,
   THEME_LIST,
   ThemeId,
 } from '@gamerboy/core';
@@ -446,6 +448,91 @@ export function StatsModal({
                   trackColor={{ false: '#64748B', true: theme.accent }}
                 />
               </View>
+            </View>
+
+            {/* Feedback & Support */}
+            <Text
+              style={[
+                styles.sectionHeader,
+                { color: theme.accent, marginTop: 22 },
+              ]}
+            >
+              FEEDBACK & SUPPORT
+            </Text>
+            <View
+              style={[
+                styles.settingsCard,
+                {
+                  backgroundColor: theme.surface,
+                  borderColor: theme.surfaceBorder,
+                },
+              ]}
+            >
+              <Pressable
+                onPress={() =>
+                  void openFeedbackEmail({
+                    appName: 'GB Solitaire',
+                    appVersion: '1.0.0',
+                    extra: `Wins: ${stats.gamesWon} • Draw ${settings.drawMode}`,
+                  })
+                }
+                style={({ pressed }) => [
+                  styles.settingRow,
+                  { opacity: pressed ? 0.7 : 1 },
+                ]}
+              >
+                <View style={{ flex: 1 }}>
+                  <Text
+                    style={[styles.settingTitle, { color: theme.textPrimary }]}
+                  >
+                    ✉️ Send Feedback or Report a Bug
+                  </Text>
+                  <Text
+                    style={[styles.settingSub, { color: theme.textMuted }]}
+                  >
+                    Ideas, bugs, or feature requests — goes straight to Matt
+                  </Text>
+                </View>
+                <Text style={{ color: theme.accent, fontSize: 18, fontWeight: '700' }}>
+                  ›
+                </Text>
+              </Pressable>
+
+              <View
+                style={[
+                  styles.divider,
+                  { backgroundColor: theme.surfaceBorder },
+                ]}
+              />
+
+              <Pressable
+                onPress={() =>
+                  void openStoreReviewPage({
+                    iosAppId: '6843199668',
+                    androidPackage: 'com.gamerboy.solitaire',
+                  })
+                }
+                style={({ pressed }) => [
+                  styles.settingRow,
+                  { opacity: pressed ? 0.7 : 1 },
+                ]}
+              >
+                <View style={{ flex: 1 }}>
+                  <Text
+                    style={[styles.settingTitle, { color: theme.textPrimary }]}
+                  >
+                    ★ Rate GB Solitaire
+                  </Text>
+                  <Text
+                    style={[styles.settingSub, { color: theme.textMuted }]}
+                  >
+                    Reviews help other players find an ad-free Solitaire
+                  </Text>
+                </View>
+                <Text style={{ color: theme.accent, fontSize: 18, fontWeight: '700' }}>
+                  ›
+                </Text>
+              </Pressable>
             </View>
 
             {/* Reset Stats */}
