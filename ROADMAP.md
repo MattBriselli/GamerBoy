@@ -45,6 +45,7 @@ Living backlog. Agents: surface the open items here at the end of each GamerBoy 
 - [ ] Turn on cross-promo shelf entries as each ships
 
 ## 🔧 Shared platform
+- [ ] Add `expo-updates` / `eas update` for instant OTA JS/UI patches (no store review needed)
 - [ ] `@gamerboy/multiplayer` transport implementation (Cloudflare Durable Objects)
 - [ ] Revenue connector: AdMob → God Mode ledger income
 
