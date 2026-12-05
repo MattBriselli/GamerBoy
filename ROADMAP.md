@@ -28,10 +28,11 @@ Living backlog. Agents: surface the open items here at the end of each GamerBoy 
 - [ ] After Play listing is live: link app to store in AdMob
 - [ ] GDPR/UK consent message in AdMob Privacy & messaging
 
-## 🍎 iOS (In Progress)
+## 🍎 iOS (Submitted — Waiting for Review!)
 - [x] Apple Developer Program ($107.79 total: $99.00 + $8.79 tax, Order W1635373831, 2026-12-04 — logged in God Mode ledger)
-- [x] iOS App Store screenshots (`apps/solitaire/store/screenshots/ios-iphone/` 1320×2868 & `ios-ipad/` 2064×2752)
-- [ ] iOS build + App Store Connect listing + submission
+- [x] iOS App Store screenshots (`apps/solitaire/store/screenshots/ios-iphone-medium/` 1206×2622, `ios-iphone/` 1320×2868 & `ios-ipad/` 2064×2752)
+- [x] iOS build + App Store Connect listing + submission (App ID `6843199668`, submitted 2026-12-04)
+- [ ] Apple App Review approval → live at `https://apps.apple.com/app/id6843199668`
 
 ## ✨ Solitaire features
 - [ ] Achievements / win-streak badges
