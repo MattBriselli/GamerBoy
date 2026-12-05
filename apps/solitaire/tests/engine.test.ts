@@ -1,10 +1,16 @@
 import { AchievementStats, evaluateAchievements } from '../src/engine/achievements';
 import {
+  computeAllCardPoses,
+  computeBoardMetrics,
+} from '../src/components/boardGeometry';
+import {
   canAutoComplete,
   createOrderedDeck,
   dealKlondike,
   drawOrRecycleStock,
   executeMove,
+  findHint,
+  findSmartMoveForLocation,
   rescueShuffleStock,
   stepAutoComplete,
   undoMove,
@@ -249,6 +255,50 @@ runTest('Themes and independent Card Backs resolve cleanly', () => {
   expect(mixed.id === 'emerald', 'emerald felt preserved');
   expect(mixed.cardBackGlyph === '☀', 'sunset card back glyph applied');
   expect(mixed.cardBackPrimary === '#9A3412', 'sunset card back primary applied');
+  expect(mixed.fourColorDeck === false, 'fourColorDeck defaults to false');
+
+  const fourColor = resolveTheme('emerald', 'match', true);
+  expect(fourColor.fourColorDeck === true, 'fourColorDeck enabled');
+  expect(Boolean(fourColor.cardBlue && fourColor.cardGreen), 'blue and green inks present');
+});
+
+runTest('Left-Handed Layout mirrors Stock/Waste to right and Foundations to left without overlap', () => {
+  const rightM = computeBoardMetrics(390, 640, false);
+  const leftM = computeBoardMetrics(390, 640, true);
+
+  expect(rightM.stockCol === 0 && rightM.wasteCol === 1 && rightM.wasteFanDir === 1, 'right-handed top row cols');
+  expect(rightM.foundationCol(0) === 3 && rightM.foundationCol(3) === 6, 'right-handed foundations cols 3..6');
+
+  expect(leftM.stockCol === 6 && leftM.wasteCol === 5 && leftM.wasteFanDir === -1, 'left-handed top row cols');
+  expect(leftM.foundationCol(0) === 0 && leftM.foundationCol(3) === 3, 'left-handed foundations cols 0..3');
+
+  let state = dealKlondike({ seed: 10027, drawMode: 3, dealType: 'winning' });
+  state = drawOrRecycleStock(state); // 3 cards in waste
+  const poses = computeAllCardPoses(state, 3, leftM);
+  const w0 = poses.get(state.waste[0].id);
+  const w2 = poses.get(state.waste[2].id);
+  const f3RightEdge = leftM.colX(leftM.foundationCol(3)) + leftM.cardWidth;
+  expect(Boolean(w0 && w2 && w2.x < w0.x), 'left-handed Draw 3 waste fans leftward');
+  expect(Boolean(w2 && w2.x > f3RightEdge), 'left-handed waste fan does not overlap Foundation 3');
+});
+
+runTest('Smart-Tap routes Aces to Foundation and Hint finds constructive moves', () => {
+  const base = dealKlondike({ seed: 77, drawMode: 1, dealType: 'standard' });
+  const aceSpades: Card = {
+    id: 'spades-1',
+    suit: 'spades',
+    rank: 1,
+    color: 'black',
+    faceUp: true,
+  };
+  base.waste = [aceSpades];
+  base.foundations = [[], [], [], []];
+
+  const smartDest = findSmartMoveForLocation(base, { zone: 'waste' });
+  expect(smartDest !== null && smartDest.zone === 'foundation', 'Ace smart-taps to foundation');
+
+  const hint = findHint(base);
+  expect(hint !== null, 'findHint returns a constructive suggestion');
 });
 
 // Execute all tests

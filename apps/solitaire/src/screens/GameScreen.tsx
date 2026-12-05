@@ -193,7 +193,10 @@ export function GameScreen({
   const autoCompleteReady = useMemo(() => canAutoComplete(game), [game]);
 
   const triggerFreshDeal = (dealFactory: () => GameState) => {
+    wonReportedSeedRef.current = null;
     setDealMenuVisible(false);
+    setSeedInput('');
+    setUserPaused(false);
     setIsAutoCompleting(false);
     setActiveHint(null);
     setElevatedIds(EMPTY_SET);
@@ -569,11 +572,16 @@ export function GameScreen({
               />
               <Pressable
                 onPress={handlePlayCustomSeedSubmit}
+                disabled={!(parseInt(seedInput.replace(/[^0-9]/g, ''), 10) > 0)}
                 style={[
                   styles.seedGoBtn,
                   {
                     backgroundColor: theme.accentSoft,
                     borderColor: theme.accent,
+                    opacity:
+                      parseInt(seedInput.replace(/[^0-9]/g, ''), 10) > 0
+                        ? 1
+                        : 0.4,
                   },
                 ]}
               >
@@ -584,7 +592,10 @@ export function GameScreen({
             </View>
 
             <Pressable
-              onPress={() => setDealMenuVisible(false)}
+              onPress={() => {
+                setSeedInput('');
+                setDealMenuVisible(false);
+              }}
               style={styles.sheetCancelBtn}
             >
               <Text style={[styles.sheetCancelText, { color: theme.textMuted }]}>

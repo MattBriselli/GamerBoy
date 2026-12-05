@@ -1,10 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Animated,
-  Dimensions,
   Easing,
   Platform,
   StyleSheet,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { PlayingCard } from '@gamerboy/card-kit';
@@ -62,7 +62,7 @@ function buildParticles(): CascadeParticle[] {
 
 export function VictoryCascade({ visible, theme }: VictoryCascadeProps) {
   const particles = useMemo(() => buildParticles(), []);
-  const { width, height } = Dimensions.get('window');
+  const { width, height } = useWindowDimensions();
   const cardWidth = Math.max(46, Math.min(62, Math.round(width * 0.14)));
   const cardHeight = Math.round(cardWidth * 1.42);
 
