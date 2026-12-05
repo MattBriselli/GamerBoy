@@ -3,74 +3,102 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Privacy Policy — GamerBoy Solitaire</title>
+  <title>Privacy Policy — GB Solitaire (GamerBoy Studio)</title>
   <style>
+    :root {
+      --bg-top: #0f543d;
+      --bg-bottom: #06261b;
+      --card: rgba(9, 43, 31, 0.9);
+      --border: rgba(244, 196, 78, 0.25);
+      --gold: #f4c44e;
+      --text: #f8fafc;
+      --muted: #cbe3d8;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-      background: #091e16;
-      color: #f1f5f9;
-      line-height: 1.7;
-      padding: 40px 20px;
-      margin: 0;
+      background: linear-gradient(165deg, var(--bg-top), var(--bg-bottom));
+      color: var(--text);
+      min-height: 100vh;
+      line-height: 1.65;
+      padding: 36px 20px;
     }
     .container {
-      max-width: 740px;
+      max-width: 760px;
       margin: 0 auto;
-      background: #0d2e22;
-      border: 1px solid rgba(244, 196, 78, 0.25);
-      border-radius: 16px;
-      padding: 32px 28px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 32px 26px;
     }
-    h1 { color: #f4c44e; margin-top: 0; font-size: 30px; }
-    h2 { color: #f4c44e; font-size: 19px; margin-top: 26px; }
-    p, li { color: #d1e4dc; font-size: 15px; }
-    a { color: #f4c44e; }
-    .updated { font-size: 13px; color: #94b8a8; margin-bottom: 24px; }
+    h1 {
+      font-size: 30px;
+      font-weight: 900;
+      margin-bottom: 6px;
+    }
+    .updated {
+      color: var(--gold);
+      font-size: 13px;
+      font-weight: 700;
+      margin-bottom: 24px;
+    }
+    h2 {
+      font-size: 18px;
+      color: var(--gold);
+      margin-top: 22px;
+      margin-bottom: 8px;
+    }
+    p, li {
+      color: var(--muted);
+      font-size: 15px;
+      margin-bottom: 10px;
+    }
+    ul {
+      padding-left: 20px;
+      margin-bottom: 12px;
+    }
+    a {
+      color: var(--gold);
+    }
   </style>
 </head>
 <body>
   <div class="container">
     <h1>Privacy Policy</h1>
-    <div class="updated">Effective Date: November 22, 2026 &bull; App: GamerBoy Solitaire</div>
+    <div class="updated">Effective Date: December 4, 2026 &bull; App: GB Solitaire (GamerBoy Studio)</div>
 
     <p>
-      GamerBoy Studio ("we", "our", or "us") built the <strong>GamerBoy Solitaire</strong> mobile application as an ad-supported, free-to-play game for iOS and Android. This Privacy Policy explains what information is collected, how it is used, and your privacy choices.
+      GamerBoy Studio ("we", "our", or "us") built <strong>GB Solitaire</strong> as an ad-supported free mobile game for iOS and Android. This Privacy Policy explains what information is collected, how it is used, and your choices.
     </p>
 
     <h2>1. Game Data Stored Locally on Your Device</h2>
     <p>
-      GamerBoy Solitaire does <strong>not</strong> require user accounts, registration, or sign-in. Your in-progress card games, high scores, win streaks, Daily Challenge crowns, and theme preferences are stored strictly locally on your device using on-device storage and are never transmitted to our servers.
+      GB Solitaire does <strong>not</strong> require user accounts, registration, or sign-in. Your in-progress card games, high scores, win streaks, Daily Challenge crowns, achievements, and theme preferences are stored locally on your device using on-device storage. Deleting the app removes this local data.
     </p>
 
-    <h2>2. Third-Party Advertising (Google AdMob)</h2>
+    <h2>2. Advertising &amp; Third-Party Services (Google AdMob)</h2>
     <p>
-      To keep GamerBoy Solitaire free to play, we display non-intrusive banner advertisements served by <strong>Google AdMob</strong> (Google Mobile Ads SDK). Depending on your device permissions and regional consent settings, Google AdMob may automatically collect and process:
+      To keep GB Solitaire free to play, we display non-intrusive banner ads powered by <strong>Google AdMob</strong>. Depending on your region and consent choices, Google AdMob may collect and process device identifiers (such as Apple's IDFA or Google's Advertising ID), approximate location, IP address, and ad interaction metrics to deliver relevant or non-personalized ads and prevent fraud.
     </p>
     <ul>
-      <li><strong>Device &amp; Advertising Identifiers</strong> (such as Apple IDFA when authorized via App Tracking Transparency, or Google Advertising ID on Android)</li>
-      <li><strong>Approximate Location</strong> (inferred from IP address, such as country/city, to serve regionally appropriate ads and comply with local regulations)</li>
-      <li><strong>Ad Interaction &amp; Performance Data</strong> (ad views, taps, and basic SDK diagnostics/crash logs to prevent fraud and ensure reliability)</li>
-    </ul>
-    <p>
-      Learn more about how Google processes data from apps that use its services at:
-      <a href="https://policies.google.com/technologies/partner-sites" target="_blank" rel="noopener noreferrer">https://policies.google.com/technologies/partner-sites</a>.
-    </p>
-
-    <h2>3. Your Choices &amp; Tracking Controls</h2>
-    <ul>
-      <li><strong>iOS App Tracking Transparency (ATT):</strong> On iOS/iPadOS, GamerBoy Solitaire requests your permission before allowing third-party ad networks to access your device's advertising identifier. If you decline, only non-personalized ads are requested. You can change this anytime in <em>Settings &rarr; Privacy &amp; Security &rarr; Tracking</em>.</li>
-      <li><strong>Android Advertising ID Controls:</strong> On Android, you can reset or delete your Advertising ID anytime in <em>Settings &rarr; Google &rarr; Ads</em> (or <em>Settings &rarr; Privacy &rarr; Ads</em>).</li>
-      <li><strong>EEA / UK / Regional Consent:</strong> Where required by law (including GDPR), a consent prompt is presented via Google's User Messaging Platform prior to loading personalized advertisements.</li>
+      <li><strong>iOS App Tracking Transparency (ATT):</strong> On iOS, we request your explicit permission before accessing the Advertising Identifier (IDFA). If you choose "Ask App Not to Track," we request strictly non-personalized ads.</li>
+      <li><strong>EEA / UK Consent (UMP):</strong> Players in applicable regions are shown a Google User Messaging Platform (UMP) consent dialog to manage ad personalization preferences.</li>
+      <li>Learn more about how Google uses data at <a href="https://policies.google.com/technologies/partner-sites" target="_blank" rel="noopener">Google Privacy &amp; Terms</a>.</li>
     </ul>
 
-    <h2>4. Children's Privacy</h2>
+    <h2>3. Anonymous Aggregate Feature Counters</h2>
     <p>
-      GamerBoy Solitaire does not knowingly collect personal information from children under 13, and configures ad requests for general/family-safe content ratings.
+      To understand which game modes, settings (such as 4-Color Deck, Left-Handed Layout, or Zen Mode), and achievements players enjoy most, GB Solitaire sends strictly anonymous, daily-aggregated counter increments (for example, "+1 Draw 3 win" or "+1 4-Color Deck enabled") to our own first-party server. These counters contain <strong>no user IDs, no device IDs, no IP addresses, and no personal information</strong>, and cannot be linked back to you or your device.
     </p>
 
-    <h2>5. Changes to This Policy</h2>
+    <h2>4. Optional Player Feedback</h2>
     <p>
-      We may update this Privacy Policy periodically. Updates will be posted at this URL with a revised Effective Date.
+      If you choose to submit a bug report or feature idea through our in-app feedback form or website, only the message, category, app name, platform (iOS/Android/Web), and any optional reply contact you choose to enter are sent so we can respond and improve the game.
+    </p>
+
+    <h2>5. Children's Privacy</h2>
+    <p>
+      GB Solitaire is rated for general audiences and is not directed specifically to children under 13. We configure Google AdMob with appropriate content ratings and do not knowingly collect personal information from children.
     </p>
 
     <h2>6. Contact Us</h2>
