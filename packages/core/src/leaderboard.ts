@@ -2,6 +2,7 @@ export const DEFAULT_LEADERBOARD_BASE_URL =
   'https://gamerboy-leaderboards.mattbriselli.workers.dev';
 
 export type LeaderboardPeriod = 'daily' | 'weekly';
+export type LeaderboardSort = 'score' | 'time' | 'moves' | 'streak';
 
 export type ChampionBadgeId =
   | 'daily_1'
@@ -57,6 +58,11 @@ export interface LeaderboardEntry {
   timeSeconds: number;
   moves: number;
   wins: number;
+  currentStreak: number;
+  bestStreak: number;
+  gamesStarted: number;
+  gamesWon: number;
+  winRate: number | null;
   isMe: boolean;
 }
 
@@ -67,12 +73,18 @@ export interface LeaderboardMe {
   timeSeconds: number;
   moves: number;
   wins: number;
+  currentStreak: number;
+  bestStreak: number;
+  gamesStarted: number;
+  gamesWon: number;
+  winRate: number | null;
 }
 
 export interface LeaderboardResponse {
   ok: boolean;
   game: string;
   period: LeaderboardPeriod;
+  sort?: LeaderboardSort;
   periodKey: string;
   totalPlayers: number;
   entries: LeaderboardEntry[];
@@ -87,6 +99,10 @@ export interface SubmitScorePayload {
   score: number;
   timeSeconds: number;
   moves: number;
+  currentStreak?: number;
+  bestStreak?: number;
+  gamesStarted?: number;
+  gamesWon?: number;
   dayKey?: string;
 }
 
@@ -105,6 +121,7 @@ export interface SubmitScoreResult {
 export async function fetchLeaderboard(params: {
   game: string;
   period: LeaderboardPeriod;
+  sort?: LeaderboardSort;
   playerId?: string;
   key?: string;
   baseUrl?: string;
@@ -114,6 +131,7 @@ export async function fetchLeaderboard(params: {
     game: params.game,
     period: params.period,
   });
+  if (params.sort) search.set('sort', params.sort);
   if (params.playerId) search.set('playerId', params.playerId);
   if (params.key) search.set('key', params.key);
 

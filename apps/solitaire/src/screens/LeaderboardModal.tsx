@@ -16,9 +16,17 @@ import {
   fetchLeaderboard,
   LeaderboardPeriod,
   LeaderboardResponse,
+  LeaderboardSort,
   PlayerIdentity,
 } from '@gamerboy/core';
 import { formatDuration } from '../components/TopHud';
+
+const SORT_OPTIONS: { id: LeaderboardSort; label: string }[] = [
+  { id: 'score', label: '🏆 Score' },
+  { id: 'time', label: '⚡ Time' },
+  { id: 'moves', label: '🎯 Moves' },
+  { id: 'streak', label: '🔥 Streak' },
+];
 
 export interface LeaderboardModalProps {
   visible: boolean;
@@ -47,6 +55,7 @@ export function LeaderboardModal({
   onBadgesSynced,
 }: LeaderboardModalProps) {
   const [period, setPeriod] = useState<LeaderboardPeriod>('daily');
+  const [sort, setSort] = useState<LeaderboardSort>('score');
   const [data, setData] = useState<LeaderboardResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -67,6 +76,7 @@ export function LeaderboardModal({
       const res = await fetchLeaderboard({
         game: 'solitaire',
         period,
+        sort,
         playerId: identity?.playerId,
       });
       if (cancelled) return;
@@ -86,7 +96,7 @@ export function LeaderboardModal({
     return () => {
       cancelled = true;
     };
-  }, [visible, period, refreshTick, identity?.playerId, onBadgesSynced]);
+  }, [visible, period, sort, refreshTick, identity?.playerId, onBadgesSynced]);
 
   const handleRerollPress = async () => {
     if (rerolling) return;
@@ -277,9 +287,44 @@ export function LeaderboardModal({
               </Pressable>
             </View>
 
+            {/* Sort Metric Pills */}
+            <View style={styles.sortRow}>
+              {SORT_OPTIONS.map((opt) => {
+                const active = sort === opt.id;
+                return (
+                  <Pressable
+                    key={opt.id}
+                    onPress={() => setSort(opt.id)}
+                    style={[
+                      styles.sortChip,
+                      {
+                        backgroundColor: active ? theme.accent : theme.surface,
+                        borderColor: active ? theme.accent : theme.surfaceBorder,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.sortChipText,
+                        { color: active ? theme.accentText : theme.textSecondary },
+                      ]}
+                    >
+                      {opt.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+
             <View style={styles.periodMetaRow}>
               <Text style={[styles.periodMetaText, { color: theme.textMuted }]}>
-                {period === 'daily'
+                {sort === 'time'
+                  ? `Fastest win • ${data?.periodKey ?? ''}`
+                  : sort === 'moves'
+                  ? `Fewest moves • ${data?.periodKey ?? ''}`
+                  : sort === 'streak'
+                  ? `Best win streak • ${data?.periodKey ?? ''}`
+                  : period === 'daily'
                   ? `Best single-game score • ${data?.periodKey ?? 'Today (UTC)'}`
                   : `Total weekly score • ${data?.periodKey ?? 'This Week'}`}
               </Text>
@@ -305,10 +350,19 @@ export function LeaderboardModal({
                   Your Rank: #{data.me.rank} of {data.totalPlayers}
                 </Text>
                 <Text style={[styles.myRankSub, { color: theme.textPrimary }]}>
-                  {data.me.score} pts
-                  {period === 'daily'
-                    ? ` • ${formatDuration(data.me.timeSeconds)} • ${data.me.moves} moves`
-                    : ` • ${data.me.wins} ${data.me.wins === 1 ? 'win' : 'wins'}`}
+                  {sort === 'time'
+                    ? `${formatDuration(data.me.timeSeconds)} • ${data.me.moves} moves`
+                    : sort === 'moves'
+                    ? `${data.me.moves} moves • ${formatDuration(data.me.timeSeconds)}`
+                    : sort === 'streak'
+                    ? `${data.me.bestStreak} best streak${
+                        data.me.winRate !== null ? ` • ${data.me.winRate}% win` : ''
+                      }`
+                    : `${data.me.score} pts${
+                        period === 'daily'
+                          ? ` • ${formatDuration(data.me.timeSeconds)}`
+                          : ` • ${data.me.wins} ${data.me.wins === 1 ? 'win' : 'wins'}`
+                      }`}
                 </Text>
               </View>
             )}
@@ -428,17 +482,41 @@ export function LeaderboardModal({
                           )}
                         </View>
                         <Text style={[styles.entryMeta, { color: theme.textMuted }]}>
-                          {period === 'daily'
-                            ? `${formatDuration(entry.timeSeconds)} • ${entry.moves} moves`
-                            : `${entry.wins} ${entry.wins === 1 ? 'win' : 'wins'} • best ${formatDuration(entry.timeSeconds)}`}
+                          {sort === 'streak'
+                            ? `${
+                                entry.winRate !== null ? `${entry.winRate}% win rate • ` : ''
+                              }${entry.gamesWon || entry.wins} wins • current ${entry.currentStreak}`
+                            : sort === 'time'
+                            ? `${entry.moves} moves • ${entry.score} pts`
+                            : sort === 'moves'
+                            ? `${formatDuration(entry.timeSeconds)} • ${entry.score} pts`
+                            : period === 'daily'
+                            ? `${formatDuration(entry.timeSeconds)} • ${entry.moves} moves${
+                                entry.winRate !== null ? ` • ${entry.winRate}% win` : ''
+                              }`
+                            : `${entry.wins} ${entry.wins === 1 ? 'win' : 'wins'} • best ${formatDuration(entry.timeSeconds)}${
+                                entry.winRate !== null ? ` • ${entry.winRate}% win` : ''
+                              }`}
                         </Text>
                       </View>
                       <View style={styles.scoreCol}>
                         <Text style={[styles.entryScore, { color: theme.textPrimary }]}>
-                          {entry.score}
+                          {sort === 'time'
+                            ? formatDuration(entry.timeSeconds)
+                            : sort === 'moves'
+                            ? String(entry.moves)
+                            : sort === 'streak'
+                            ? `${entry.bestStreak}🔥`
+                            : String(entry.score)}
                         </Text>
                         <Text style={[styles.entryScoreUnit, { color: theme.textMuted }]}>
-                          pts
+                          {sort === 'time'
+                            ? 'time'
+                            : sort === 'moves'
+                            ? 'moves'
+                            : sort === 'streak'
+                            ? 'streak'
+                            : 'pts'}
                         </Text>
                       </View>
                     </View>
@@ -641,6 +719,22 @@ const styles = StyleSheet.create({
   refreshText: {
     fontSize: 12,
     fontWeight: '700',
+  },
+  sortRow: {
+    flexDirection: 'row',
+    gap: 6,
+    marginTop: 10,
+  },
+  sortChip: {
+    flex: 1,
+    paddingVertical: 7,
+    borderRadius: 10,
+    borderWidth: 1,
+    alignItems: 'center',
+  },
+  sortChipText: {
+    fontSize: 11,
+    fontWeight: '800',
   },
   periodMetaRow: {
     flexDirection: 'row',

@@ -26,7 +26,7 @@ Living backlog. Agents: surface the open items here at the end of each GamerBoy 
   - Android: `…/7083415417` (interstitial), `…/4704664089` (rewarded)
   - iOS: create interstitial/rewarded units in AdMob if/when desired
 - [ ] After App Store / Play Store listings are live: link apps to stores in AdMob
-- [ ] GDPR/UK consent message in AdMob Privacy & messaging + update App Store Connect Privacy ("Contains Ads" / Advertising Data) before submitting ad-enabled build to App Store Review
+- [x] GDPR/UK consent message in AdMob Privacy & messaging + update App Store Connect Privacy ("Contains Ads" / Advertising Data) before submitting ad-enabled build to App Store Review
 
 ## 🍎 iOS (Submitted — Waiting for Review!)
 - [x] Apple Developer Program ($107.79 total: $99.00 + $8.79 tax, Order W1635373831, 2026-12-04 — logged in God Mode ledger)

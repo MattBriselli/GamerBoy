@@ -8,6 +8,7 @@ const VALID_HANDLE_REGEX = /^[A-Z][a-z]{2,14}[A-Z][a-z]{2,14}\d{2}$/;
 const VALID_PLAYER_ID_REGEX = /^[a-zA-Z0-9_-]{8,64}$/;
 const VALID_DAY_KEY_REGEX = /^\d{4}-\d{2}-\d{2}$/;
 const VALID_WEEK_KEY_REGEX = /^\d{4}-W\d{2}$/;
+const VALID_SORTS = new Set(['score', 'time', 'moves', 'streak']);
 
 function jsonResponse(body, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -31,6 +32,23 @@ function slugifyGame(raw) {
   return cleaned || 'solitaire';
 }
 
+function normalizeSort(raw) {
+  const s = String(raw || 'score').trim().toLowerCase();
+  return VALID_SORTS.has(s) ? s : 'score';
+}
+
+function clampStat(raw, max = 100000) {
+  const n = Math.round(Number(raw));
+  if (!Number.isFinite(n) || n < 0) return 0;
+  return Math.min(n, max);
+}
+
+function computeWinRate(gamesWon, gamesStarted) {
+  if (!gamesStarted || gamesStarted <= 0) return null;
+  const clampedWon = Math.min(gamesWon, gamesStarted);
+  return Math.round((clampedWon / gamesStarted) * 100);
+}
+
 function utcDayBucket(now = new Date()) {
   return now.toISOString().slice(0, 10);
 }
@@ -44,10 +62,25 @@ function isoWeekBucket(now = new Date()) {
   return `${d.getUTCFullYear()}-W${String(weekNo).padStart(2, '0')}`;
 }
 
-async function computePlayerRank(db, game, periodType, periodKey, playerId) {
+function orderClauseForSort(sort) {
+  switch (sort) {
+    case 'time':
+      return 'ORDER BY time_seconds ASC, moves ASC, score DESC';
+    case 'moves':
+      return 'ORDER BY moves ASC, time_seconds ASC, score DESC';
+    case 'streak':
+      return 'ORDER BY best_streak DESC, current_streak DESC, games_won DESC, score DESC';
+    case 'score':
+    default:
+      return 'ORDER BY score DESC, time_seconds ASC, moves ASC';
+  }
+}
+
+async function computePlayerRank(db, game, periodType, periodKey, playerId, sort = 'score') {
   const row = await db
     .prepare(
-      `SELECT score, time_seconds, moves, wins, handle
+      `SELECT score, time_seconds, moves, wins, handle,
+              current_streak, best_streak, games_started, games_won
          FROM leaderboard_scores
         WHERE game = ? AND period_type = ? AND period_key = ? AND player_id = ?`
     )
@@ -68,29 +101,71 @@ async function computePlayerRank(db, game, periodType, periodKey, playerId) {
     return { rank: null, totalPlayers, entry: null };
   }
 
-  const aheadRow = await db
-    .prepare(
-      `SELECT COUNT(*) AS ahead
-         FROM leaderboard_scores
-        WHERE game = ? AND period_type = ? AND period_key = ?
-          AND (
-            score > ?
-            OR (score = ? AND time_seconds < ?)
-            OR (score = ? AND time_seconds = ? AND moves < ?)
-          )`
-    )
-    .bind(
-      game,
-      periodType,
-      periodKey,
-      row.score,
-      row.score,
+  let aheadQuery;
+  let aheadBindings;
+  if (sort === 'time') {
+    aheadQuery = `SELECT COUNT(*) AS ahead FROM leaderboard_scores
+       WHERE game = ? AND period_type = ? AND period_key = ?
+         AND (
+           time_seconds < ?
+           OR (time_seconds = ? AND moves < ?)
+           OR (time_seconds = ? AND moves = ? AND score > ?)
+         )`;
+    aheadBindings = [
+      game, periodType, periodKey,
       row.time_seconds,
+      row.time_seconds, row.moves,
+      row.time_seconds, row.moves, row.score,
+    ];
+  } else if (sort === 'moves') {
+    aheadQuery = `SELECT COUNT(*) AS ahead FROM leaderboard_scores
+       WHERE game = ? AND period_type = ? AND period_key = ?
+         AND (
+           moves < ?
+           OR (moves = ? AND time_seconds < ?)
+           OR (moves = ? AND time_seconds = ? AND score > ?)
+         )`;
+    aheadBindings = [
+      game, periodType, periodKey,
+      row.moves,
+      row.moves, row.time_seconds,
+      row.moves, row.time_seconds, row.score,
+    ];
+  } else if (sort === 'streak') {
+    aheadQuery = `SELECT COUNT(*) AS ahead FROM leaderboard_scores
+       WHERE game = ? AND period_type = ? AND period_key = ?
+         AND (
+           best_streak > ?
+           OR (best_streak = ? AND current_streak > ?)
+           OR (best_streak = ? AND current_streak = ? AND games_won > ?)
+           OR (best_streak = ? AND current_streak = ? AND games_won = ? AND score > ?)
+         )`;
+    aheadBindings = [
+      game, periodType, periodKey,
+      row.best_streak,
+      row.best_streak, row.current_streak,
+      row.best_streak, row.current_streak, row.games_won,
+      row.best_streak, row.current_streak, row.games_won, row.score,
+    ];
+  } else {
+    aheadQuery = `SELECT COUNT(*) AS ahead FROM leaderboard_scores
+       WHERE game = ? AND period_type = ? AND period_key = ?
+         AND (
+           score > ?
+           OR (score = ? AND time_seconds < ?)
+           OR (score = ? AND time_seconds = ? AND moves < ?)
+         )`;
+    aheadBindings = [
+      game, periodType, periodKey,
       row.score,
-      row.time_seconds,
-      row.moves
-    )
-    .first();
+      row.score, row.time_seconds,
+      row.score, row.time_seconds, row.moves,
+    ];
+  }
+
+  const aheadRow = await db.prepare(aheadQuery).bind(...aheadBindings).first();
+  const gamesStarted = Number(row.games_started || 0);
+  const gamesWon = Number(row.games_won || 0);
 
   return {
     rank: Number(aheadRow?.ahead || 0) + 1,
@@ -101,6 +176,11 @@ async function computePlayerRank(db, game, periodType, periodKey, playerId) {
       timeSeconds: Number(row.time_seconds),
       moves: Number(row.moves),
       wins: Number(row.wins || 1),
+      currentStreak: Number(row.current_streak || 0),
+      bestStreak: Number(row.best_streak || 0),
+      gamesStarted,
+      gamesWon,
+      winRate: computeWinRate(gamesWon, gamesStarted),
     },
   };
 }
@@ -194,6 +274,7 @@ export default {
     if (url.pathname === '/leaderboard' && request.method === 'GET') {
       const game = slugifyGame(url.searchParams.get('game'));
       const period = url.searchParams.get('period') === 'weekly' ? 'weekly' : 'daily';
+      const sort = normalizeSort(url.searchParams.get('sort'));
       const now = new Date();
       const todayKey = utcDayBucket(now);
       const currentWeekKey = isoWeekBucket(now);
@@ -208,29 +289,40 @@ export default {
           : currentWeekKey;
       const playerId = (url.searchParams.get('playerId') || '').trim();
 
+      const orderClause = orderClauseForSort(sort);
       const topRes = await env.DB.prepare(
-        `SELECT player_id, handle, score, time_seconds, moves, wins
+        `SELECT player_id, handle, score, time_seconds, moves, wins,
+                current_streak, best_streak, games_started, games_won
            FROM leaderboard_scores
           WHERE game = ? AND period_type = ? AND period_key = ?
-          ORDER BY score DESC, time_seconds ASC, moves ASC
+          ${orderClause}
           LIMIT 50`
       )
         .bind(game, period, periodKey)
         .all();
 
-      const entries = (topRes?.results || []).map((r, idx) => ({
-        rank: idx + 1,
-        handle: r.handle,
-        score: Number(r.score),
-        timeSeconds: Number(r.time_seconds),
-        moves: Number(r.moves),
-        wins: Number(r.wins || 1),
-        isMe: Boolean(playerId && r.player_id === playerId),
-      }));
+      const entries = (topRes?.results || []).map((r, idx) => {
+        const gamesStarted = Number(r.games_started || 0);
+        const gamesWon = Number(r.games_won || 0);
+        return {
+          rank: idx + 1,
+          handle: r.handle,
+          score: Number(r.score),
+          timeSeconds: Number(r.time_seconds),
+          moves: Number(r.moves),
+          wins: Number(r.wins || 1),
+          currentStreak: Number(r.current_streak || 0),
+          bestStreak: Number(r.best_streak || 0),
+          gamesStarted,
+          gamesWon,
+          winRate: computeWinRate(gamesWon, gamesStarted),
+          isMe: Boolean(playerId && r.player_id === playerId),
+        };
+      });
 
       const [me, badges] = await Promise.all([
         VALID_PLAYER_ID_REGEX.test(playerId)
-          ? computePlayerRank(env.DB, game, period, periodKey, playerId)
+          ? computePlayerRank(env.DB, game, period, periodKey, playerId, sort)
           : Promise.resolve({ rank: null, totalPlayers: entries.length, entry: null }),
         VALID_PLAYER_ID_REGEX.test(playerId)
           ? computePlayerChampionBadges(env.DB, game, playerId, todayKey, currentWeekKey)
@@ -241,6 +333,7 @@ export default {
         ok: true,
         game,
         period,
+        sort,
         periodKey,
         totalPlayers: me.totalPlayers,
         entries,
@@ -265,6 +358,10 @@ export default {
       const score = Math.round(Number(payload?.score));
       const timeSeconds = Math.round(Number(payload?.timeSeconds));
       const moves = Math.round(Number(payload?.moves));
+      const currentStreak = clampStat(payload?.currentStreak, 10000);
+      const bestStreak = Math.max(currentStreak, clampStat(payload?.bestStreak, 10000));
+      const gamesWon = clampStat(payload?.gamesWon, 100000);
+      const gamesStarted = Math.max(gamesWon, clampStat(payload?.gamesStarted, 100000));
 
       if (!VALID_PLAYER_ID_REGEX.test(playerId)) {
         return jsonResponse({ ok: false, error: 'Invalid playerId' }, 400);
@@ -293,46 +390,53 @@ export default {
 
       await env.DB.prepare(
         `INSERT INTO leaderboard_scores
-           (game, period_type, period_key, player_id, handle, score, time_seconds, moves, wins, updated_at)
-         VALUES (?, 'daily', ?, ?, ?, ?, ?, ?, 1, ?)
+           (game, period_type, period_key, player_id, handle, score, time_seconds, moves, wins,
+            current_streak, best_streak, games_started, games_won, updated_at)
+         VALUES (?, 'daily', ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?)
          ON CONFLICT(game, period_type, period_key, player_id) DO UPDATE SET
            handle = excluded.handle,
            wins = leaderboard_scores.wins + 1,
-           score = CASE WHEN excluded.score > leaderboard_scores.score THEN excluded.score ELSE leaderboard_scores.score END,
-           time_seconds = CASE
-             WHEN excluded.score > leaderboard_scores.score THEN excluded.time_seconds
-             WHEN excluded.score = leaderboard_scores.score AND excluded.time_seconds < leaderboard_scores.time_seconds THEN excluded.time_seconds
-             ELSE leaderboard_scores.time_seconds
-           END,
-           moves = CASE
-             WHEN excluded.score > leaderboard_scores.score THEN excluded.moves
-             WHEN excluded.score = leaderboard_scores.score AND excluded.time_seconds < leaderboard_scores.time_seconds THEN excluded.moves
-             WHEN excluded.score = leaderboard_scores.score AND excluded.time_seconds = leaderboard_scores.time_seconds AND excluded.moves < leaderboard_scores.moves THEN excluded.moves
-             ELSE leaderboard_scores.moves
-           END,
+           score = MAX(leaderboard_scores.score, excluded.score),
+           time_seconds = MIN(leaderboard_scores.time_seconds, excluded.time_seconds),
+           moves = MIN(leaderboard_scores.moves, excluded.moves),
+           current_streak = excluded.current_streak,
+           best_streak = MAX(leaderboard_scores.best_streak, excluded.best_streak),
+           games_started = MAX(leaderboard_scores.games_started, excluded.games_started),
+           games_won = MAX(leaderboard_scores.games_won, excluded.games_won),
            updated_at = excluded.updated_at`
       )
-        .bind(game, dayKey, playerId, handle, score, timeSeconds, moves, nowIso)
+        .bind(
+          game, dayKey, playerId, handle, score, timeSeconds, moves,
+          currentStreak, bestStreak, gamesStarted, gamesWon, nowIso
+        )
         .run();
 
       await env.DB.prepare(
         `INSERT INTO leaderboard_scores
-           (game, period_type, period_key, player_id, handle, score, time_seconds, moves, wins, updated_at)
-         VALUES (?, 'weekly', ?, ?, ?, ?, ?, ?, 1, ?)
+           (game, period_type, period_key, player_id, handle, score, time_seconds, moves, wins,
+            current_streak, best_streak, games_started, games_won, updated_at)
+         VALUES (?, 'weekly', ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?)
          ON CONFLICT(game, period_type, period_key, player_id) DO UPDATE SET
            handle = excluded.handle,
            score = leaderboard_scores.score + excluded.score,
            wins = leaderboard_scores.wins + 1,
            time_seconds = MIN(leaderboard_scores.time_seconds, excluded.time_seconds),
            moves = MIN(leaderboard_scores.moves, excluded.moves),
+           current_streak = excluded.current_streak,
+           best_streak = MAX(leaderboard_scores.best_streak, excluded.best_streak),
+           games_started = MAX(leaderboard_scores.games_started, excluded.games_started),
+           games_won = MAX(leaderboard_scores.games_won, excluded.games_won),
            updated_at = excluded.updated_at`
       )
-        .bind(game, weekKey, playerId, handle, score, timeSeconds, moves, nowIso)
+        .bind(
+          game, weekKey, playerId, handle, score, timeSeconds, moves,
+          currentStreak, bestStreak, gamesStarted, gamesWon, nowIso
+        )
         .run();
 
       const [daily, weekly, badges] = await Promise.all([
-        computePlayerRank(env.DB, game, 'daily', dayKey, playerId),
-        computePlayerRank(env.DB, game, 'weekly', weekKey, playerId),
+        computePlayerRank(env.DB, game, 'daily', dayKey, playerId, 'score'),
+        computePlayerRank(env.DB, game, 'weekly', weekKey, playerId, 'score'),
         computePlayerChampionBadges(env.DB, game, playerId, todayKey, weekKey),
       ]);
 

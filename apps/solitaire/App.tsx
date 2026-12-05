@@ -376,6 +376,10 @@ export default function App() {
         score: finalGame.score,
         timeSeconds: Math.max(8, finalGame.elapsedSeconds),
         moves: Math.max(52, finalGame.moves),
+        currentStreak: next.currentStreak,
+        bestStreak: next.bestStreak,
+        gamesStarted: next.gamesStarted,
+        gamesWon: next.gamesWon,
         dayKey: finalGame.dailyDate,
       }).then((res) => {
         if (res?.badges?.length) {
