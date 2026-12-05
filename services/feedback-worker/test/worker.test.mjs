@@ -1,0 +1,127 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import worker from '../src/index.js';
+
+function createMockDb({ rateLimitCount = 1 } = {}) {
+  const calls = [];
+  const makeStmt = (sql, bound = []) => ({
+    sql,
+    bound,
+    bind(...args) {
+      return makeStmt(sql, args);
+    },
+    async run() {
+      calls.push({ kind: 'run', sql, bound });
+      return { success: true, meta: { changes: 1 } };
+    },
+    async first() {
+      calls.push({ kind: 'first', sql, bound });
+      return { count: rateLimitCount };
+    },
+  });
+  return {
+    calls,
+    prepare(sql) {
+      return makeStmt(sql);
+    },
+    async batch(stmts) {
+      for (const s of stmts) {
+        calls.push({ kind: 'batch', sql: s.sql, bound: s.bound });
+      }
+      return stmts.map(() => ({ success: true, meta: { changes: 1 } }));
+    },
+  };
+}
+
+function makeReq(path, body, { ua = 'GBSolitaire/1.0.0 CFNetwork/1568 Darwin/24.0.0' } = {}) {
+  const headers = new Headers({
+    'Content-Type': 'application/json',
+    'CF-Connecting-IP': '203.0.113.42',
+  });
+  if (ua !== null) headers.set('User-Agent', ua);
+  return new Request(`https://gamerboy-feedback.mattbriselli.workers.dev${path}`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(body),
+  });
+}
+
+test('health endpoint reports d1Bound and configured status', async () => {
+  const res = await worker.fetch(
+    new Request('https://gamerboy-feedback.mattbriselli.workers.dev/health'),
+    { DB: createMockDb(), GITHUB_TOKEN: 'tok' }
+  );
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.equal(body.ok, true);
+  assert.equal(body.d1Bound, true);
+  assert.equal(body.configured, true);
+});
+
+test('web and app telemetry return 204 with zero D1 writes for bots and empty UA', async () => {
+  for (const ua of ['Mediapartners-Google', 'Googlebot/2.1', 'HeadlessChrome/131', 'Playwright/1.48', '', null]) {
+    const db = createMockDb();
+    const webRes = await worker.fetch(makeReq('/telemetry/web', { event: 'page_view', source: 'reddit.com' }, { ua }), { DB: db });
+    assert.equal(webRes.status, 204);
+    const appRes = await worker.fetch(makeReq('/telemetry/app', { type: 'review_prompt', action: 'shown', app: 'GB Solitaire', platform: 'ios' }, { ua }), { DB: db });
+    assert.equal(appRes.status, 204);
+    assert.equal(db.calls.length, 0);
+  }
+});
+
+test('web telemetry records normalized source and landing events', async () => {
+  const db = createMockDb();
+  const res = await worker.fetch(
+    makeReq('/telemetry/web', { event: 'cta_app_store', source: 'https://www.reddit.com/r/iosgaming' }),
+    { DB: db }
+  );
+  assert.equal(res.status, 202);
+  assert.equal(db.calls.length, 1);
+  assert.match(db.calls[0].sql, /INSERT INTO landing_events_daily/);
+  assert.equal(db.calls[0].bound[1], 'cta_app_store');
+  assert.equal(db.calls[0].bound[2], 'reddit.com');
+});
+
+test('app telemetry supports batching across review prompt, game loop, settings, achievements, and cross-promo', async () => {
+  const db = createMockDb();
+  const res = await worker.fetch(
+    makeReq('/telemetry/app', {
+      events: [
+        { type: 'review_prompt', app: 'GB Solitaire', platform: 'ios', action: 'tapped_rate' },
+        { type: 'game_loop', app: 'GB Solitaire', platform: 'ios', event: 'won', drawMode: 'draw3', dealType: 'daily' },
+        { type: 'setting', app: 'GB Solitaire', platform: 'ios', key: 'four_color_deck', value: 'on' },
+        { type: 'achievement', app: 'GB Solitaire', platform: 'ios', achievementId: 'speed_demon' },
+        { type: 'cross_promo', sourceApp: 'gb-solitaire', targetApp: 'gb-freecell', platform: 'ios', event: 'click' },
+      ],
+    }),
+    { DB: db }
+  );
+  assert.equal(res.status, 202);
+  const body = await res.json();
+  assert.equal(body.recorded, 5);
+  assert.equal(db.calls.length, 5);
+  assert.match(db.calls[0].sql, /review_prompt_daily/);
+  assert.match(db.calls[1].sql, /game_loop_daily/);
+  assert.match(db.calls[2].sql, /settings_toggles_daily/);
+  assert.match(db.calls[3].sql, /achievements_daily/);
+  assert.match(db.calls[4].sql, /cross_promo_daily/);
+});
+
+test('feedback endpoint catches honeypot spam and enforces hourly rate limit', async () => {
+  const dbSpam = createMockDb();
+  const spamRes = await worker.fetch(
+    makeReq('/feedback', { app: 'GB Solitaire', category: 'bug', message: 'spam', website: 'http://spam.example' }),
+    { DB: dbSpam }
+  );
+  assert.equal(spamRes.status, 201);
+  assert.equal(dbSpam.calls.length, 1);
+  assert.equal(dbSpam.calls[0].bound[4], 'honeypot_blocked');
+
+  const dbRate = createMockDb({ rateLimitCount: 7 });
+  const rateRes = await worker.fetch(
+    makeReq('/feedback', { app: 'GB Solitaire', category: 'bug', message: 'valid feedback message' }),
+    { DB: dbRate, GITHUB_TOKEN: 'tok' }
+  );
+  assert.equal(rateRes.status, 429);
+  assert.ok(dbRate.calls.some((c) => c.bound?.[4] === 'rate_limited'));
+});

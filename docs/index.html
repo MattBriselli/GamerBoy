@@ -240,10 +240,10 @@
         100% ad-free Klondike Solitaire with guaranteed-winnable deals on demand, silky 60fps card physics, and zero interruptions.
       </p>
       <div class="cta-row">
-        <a class="btn-primary" href="https://apps.apple.com/app/id6843199668" target="_blank" rel="noopener noreferrer">
+        <a id="cta-app-store" class="btn-primary" href="https://apps.apple.com/app/id6843199668" target="_blank" rel="noopener noreferrer">
            Download on the App Store
         </a>
-        <a class="btn-secondary" href="#support">
+        <a id="cta-feedback" class="btn-secondary" href="#support">
           💬 Send Feedback
         </a>
       </div>
@@ -315,6 +315,7 @@
           </select>
           <input id="fb-contact" type="text" maxlength="120" placeholder="Email or handle (optional)" />
         </div>
+        <input id="fb-website" name="website" type="text" tabindex="-1" autocomplete="off" aria-hidden="true" style="position:absolute;left:-9999px;width:1px;height:1px;opacity:0;" />
         <textarea id="fb-message" maxlength="2000" required placeholder="Tell us what's on your mind..."></textarea>
         <button class="submit-btn" id="fb-submit" type="submit">Send Feedback</button>
         <div class="status-msg" id="fb-status" role="status" aria-live="polite"></div>
@@ -330,6 +331,37 @@
   </div>
 
   <script>
+    const TELEMETRY_WEB_URL = 'https://gamerboy-feedback.mattbriselli.workers.dev/telemetry/web';
+    const attributionSource = (() => {
+      try {
+        const params = new URLSearchParams(window.location.search);
+        const utm = (params.get('utm_source') || params.get('ref') || '').trim();
+        if (utm) return utm;
+        if (document.referrer) return new URL(document.referrer).hostname;
+      } catch {}
+      return 'direct';
+    })();
+
+    function sendWebEvent(eventName, useBeacon = false) {
+      if (typeof navigator !== 'undefined' && navigator.webdriver === true) return;
+      const body = JSON.stringify({ event: eventName, source: attributionSource });
+      if (useBeacon && typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
+        try {
+          if (navigator.sendBeacon(TELEMETRY_WEB_URL, new Blob([body], { type: 'text/plain' }))) return;
+        } catch {}
+      }
+      fetch(TELEMETRY_WEB_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body,
+        keepalive: true,
+      }).catch(() => {});
+    }
+
+    sendWebEvent('page_view');
+    document.getElementById('cta-app-store')?.addEventListener('click', () => sendWebEvent('cta_app_store', true));
+    document.getElementById('cta-feedback')?.addEventListener('click', () => sendWebEvent('cta_feedback'));
+
     const form = document.getElementById('feedback-form');
     const statusEl = document.getElementById('fb-status');
     const submitBtn = document.getElementById('fb-submit');
@@ -339,6 +371,7 @@
       const message = document.getElementById('fb-message').value.trim();
       const category = document.getElementById('fb-category').value;
       const contact = document.getElementById('fb-contact').value.trim();
+      const website = document.getElementById('fb-website')?.value || '';
       if (message.length < 3) {
         statusEl.textContent = 'Please enter a short message first.';
         statusEl.className = 'status-msg status-err';
@@ -357,6 +390,7 @@
             category,
             message,
             contact,
+            website,
             platform: 'web-landing',
           }),
         });

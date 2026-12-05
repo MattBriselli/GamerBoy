@@ -5,6 +5,39 @@ const CORS_HEADERS = {
 };
 
 const VALID_CATEGORIES = new Set(['bug', 'idea', 'praise', 'other']);
+const VALID_PLATFORMS = new Set(['ios', 'android', 'web', 'web-landing', 'unknown']);
+const VALID_LANDING_EVENTS = new Set([
+  'page_view',
+  'cta_app_store',
+  'cta_google_play',
+  'cta_feedback',
+]);
+const VALID_REVIEW_ACTIONS = new Set([
+  'shown',
+  'tapped_rate',
+  'tapped_feedback',
+  'dismissed',
+]);
+const VALID_GAME_EVENTS = new Set(['started', 'won', 'abandoned']);
+const VALID_DRAW_MODES = new Set(['draw1', 'draw3', 'default']);
+const VALID_DEAL_TYPES = new Set(['winning', 'standard', 'daily', 'custom_seed', 'default']);
+const VALID_SETTING_KEYS = new Set([
+  'four_color_deck',
+  'left_handed',
+  'zen_mode',
+  'victory_cascade',
+  'daily_reminder',
+  'haptics',
+  'theme',
+  'card_back',
+  'draw_mode',
+]);
+const VALID_CROSS_PROMO_EVENTS = new Set(['impression', 'click']);
+
+const BOT_UA_REGEX =
+  /bot|crawl|spider|slurp|mediapartners-google|adsbot-google|apis-google|google-read-aloud|google-inspectiontool|headlesschrome|playwright|puppeteer|lighthouse|gtmetrix|pingdom|uptimerobot/i;
+
+const FEEDBACK_MAX_PER_HOUR = 6;
 
 const CATEGORY_EMOJI = {
   bug: '🐛',
@@ -18,17 +51,297 @@ function jsonResponse(body, status = 200) {
     status,
     headers: {
       'Content-Type': 'application/json',
+      'Cache-Control': 'no-store',
+      'X-Robots-Tag': 'noindex, nofollow',
       ...CORS_HEADERS,
     },
   });
 }
 
-function slugifyApp(name) {
-  return String(name || 'gamerboy')
+function noContentResponse() {
+  return new Response(null, {
+    status: 204,
+    headers: {
+      'Cache-Control': 'no-store',
+      'X-Robots-Tag': 'noindex, nofollow',
+      ...CORS_HEADERS,
+    },
+  });
+}
+
+function isBotRequest(request) {
+  const ua = (request.headers.get('User-Agent') || '').trim();
+  if (!ua) return true;
+  return BOT_UA_REGEX.test(ua);
+}
+
+function slugifyToken(raw, maxLen = 32, fallback = 'unknown') {
+  const cleaned = String(raw || '')
+    .trim()
     .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/[^a-z0-9_-]+/g, '-')
     .replace(/^-+|-+$/g, '')
-    .slice(0, 32) || 'gamerboy';
+    .slice(0, maxLen);
+  return cleaned || fallback;
+}
+
+function normalizePlatform(raw) {
+  const p = String(raw || 'unknown').trim().toLowerCase();
+  if (VALID_PLATFORMS.has(p)) return p;
+  if (p.startsWith('ios')) return 'ios';
+  if (p.startsWith('android')) return 'android';
+  if (p.startsWith('web')) return 'web';
+  return 'unknown';
+}
+
+function normalizeSource(raw) {
+  let s = String(raw || '').trim().toLowerCase();
+  if (!s) return 'direct';
+  if (/^https?:\/\//.test(s)) {
+    try {
+      s = new URL(s).hostname.toLowerCase();
+    } catch {
+      s = '';
+    }
+  }
+  s = s.replace(/^www\./, '').replace(/[^a-z0-9._-]/g, '').slice(0, 64);
+  return s || 'direct';
+}
+
+function utcDayBucket(now = new Date()) {
+  return now.toISOString().slice(0, 10);
+}
+
+function utcHourBucket(now = new Date()) {
+  const d = new Date(now);
+  d.setUTCMinutes(0, 0, 0);
+  return d.toISOString().replace('.000Z', 'Z');
+}
+
+async function sha256Hex(input) {
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(input));
+  return Array.from(new Uint8Array(buf))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('')
+    .slice(0, 32);
+}
+
+async function recordFeedbackOutcome(env, { appSlug, category, platform, outcome }) {
+  if (!env?.DB) return;
+  try {
+    await env.DB.prepare(
+      `INSERT INTO feedback_events_daily (day_bucket, app_slug, category, platform, outcome, count)
+       VALUES (?, ?, ?, ?, ?, 1)
+       ON CONFLICT(day_bucket, app_slug, category, platform, outcome) DO UPDATE SET
+         count = feedback_events_daily.count + 1`
+    )
+      .bind(utcDayBucket(), appSlug, category, platform, outcome)
+      .run();
+  } catch {
+    // Non-fatal
+  }
+}
+
+async function checkAndIncrementFeedbackRateLimit(request, env) {
+  if (!env?.DB) return { limited: false };
+  try {
+    const ip = request.headers.get('CF-Connecting-IP') || '0.0.0.0';
+    const hourBucket = utcHourBucket();
+    const salt = env.IP_HASH_SALT || 'gamerboy-fb';
+    const ipHash = await sha256Hex(`${salt}:${hourBucket}:${ip}`);
+
+    const row = await env.DB.prepare(
+      `INSERT INTO feedback_rate_limits (hour_bucket, ip_hash, count)
+       VALUES (?, ?, 1)
+       ON CONFLICT(hour_bucket, ip_hash) DO UPDATE SET
+         count = feedback_rate_limits.count + 1
+       RETURNING count`
+    )
+      .bind(hourBucket, ipHash)
+      .first();
+
+    // Opportunistically prune old rate-limit buckets (>24h ago)
+    const pruneCutoff = utcHourBucket(new Date(Date.now() - 24 * 3600_000));
+    if (Number(row?.count || 0) === 1) {
+      env.DB.prepare(`DELETE FROM feedback_rate_limits WHERE hour_bucket < ?`)
+        .bind(pruneCutoff)
+        .run()
+        .catch(() => {});
+    }
+
+    return { limited: Number(row?.count || 0) > FEEDBACK_MAX_PER_HOUR };
+  } catch {
+    return { limited: false };
+  }
+}
+
+function buildAppTelemetryStmt(db, dayBucket, ev) {
+  if (!ev || typeof ev !== 'object') return null;
+  const type = String(ev.type || '').trim();
+  const appSlug = slugifyToken(ev.app || 'gb-solitaire', 32, 'gb-solitaire');
+  const platform = normalizePlatform(ev.platform);
+
+  if (type === 'review_prompt') {
+    const action = String(ev.action || '').trim().toLowerCase();
+    if (!VALID_REVIEW_ACTIONS.has(action)) return null;
+    return db
+      .prepare(
+        `INSERT INTO review_prompt_daily (day_bucket, app_slug, platform, action, count)
+         VALUES (?, ?, ?, ?, 1)
+         ON CONFLICT(day_bucket, app_slug, platform, action) DO UPDATE SET
+           count = review_prompt_daily.count + 1`
+      )
+      .bind(dayBucket, appSlug, platform, action);
+  }
+
+  if (type === 'game_loop') {
+    const event = String(ev.event || '').trim().toLowerCase();
+    const drawMode = VALID_DRAW_MODES.has(String(ev.drawMode || '').toLowerCase())
+      ? String(ev.drawMode).toLowerCase()
+      : 'default';
+    const dealType = VALID_DEAL_TYPES.has(String(ev.dealType || '').toLowerCase())
+      ? String(ev.dealType).toLowerCase()
+      : 'default';
+    if (!VALID_GAME_EVENTS.has(event)) return null;
+    return db
+      .prepare(
+        `INSERT INTO game_loop_daily (day_bucket, app_slug, platform, event, draw_mode, deal_type, count)
+         VALUES (?, ?, ?, ?, ?, ?, 1)
+         ON CONFLICT(day_bucket, app_slug, platform, event, draw_mode, deal_type) DO UPDATE SET
+           count = game_loop_daily.count + 1`
+      )
+      .bind(dayBucket, appSlug, platform, event, drawMode, dealType);
+  }
+
+  if (type === 'setting') {
+    const key = String(ev.key || '').trim().toLowerCase();
+    if (!VALID_SETTING_KEYS.has(key)) return null;
+    const value = slugifyToken(ev.value, 32, '');
+    if (!value) return null;
+    return db
+      .prepare(
+        `INSERT INTO settings_toggles_daily (day_bucket, app_slug, platform, setting_key, setting_value, count)
+         VALUES (?, ?, ?, ?, ?, 1)
+         ON CONFLICT(day_bucket, app_slug, platform, setting_key, setting_value) DO UPDATE SET
+           count = settings_toggles_daily.count + 1`
+      )
+      .bind(dayBucket, appSlug, platform, key, value);
+  }
+
+  if (type === 'achievement') {
+    const achievementId = slugifyToken(ev.achievementId, 40, '');
+    if (!achievementId) return null;
+    return db
+      .prepare(
+        `INSERT INTO achievements_daily (day_bucket, app_slug, platform, achievement_id, unlocks)
+         VALUES (?, ?, ?, ?, 1)
+         ON CONFLICT(day_bucket, app_slug, platform, achievement_id) DO UPDATE SET
+           unlocks = achievements_daily.unlocks + 1`
+      )
+      .bind(dayBucket, appSlug, platform, achievementId);
+  }
+
+  if (type === 'cross_promo') {
+    const sourceApp = slugifyToken(ev.sourceApp || appSlug, 32, 'gb-solitaire');
+    const targetApp = slugifyToken(ev.targetApp, 32, '');
+    const event = String(ev.event || '').trim().toLowerCase();
+    if (!targetApp || !VALID_CROSS_PROMO_EVENTS.has(event)) return null;
+    return db
+      .prepare(
+        `INSERT INTO cross_promo_daily (day_bucket, source_app, target_app, platform, event, count)
+         VALUES (?, ?, ?, ?, ?, 1)
+         ON CONFLICT(day_bucket, source_app, target_app, platform, event) DO UPDATE SET
+           count = cross_promo_daily.count + 1`
+      )
+      .bind(dayBucket, sourceApp, targetApp, platform, event);
+  }
+
+  return null;
+}
+
+async function handleWebTelemetry(request, env) {
+  if (request.method !== 'POST') {
+    return jsonResponse({ ok: false, error: 'Method not allowed' }, 405);
+  }
+  if (isBotRequest(request)) {
+    return noContentResponse();
+  }
+  let payload;
+  try {
+    const text = await request.text();
+    if (text.length > 512) return jsonResponse({ ok: false, error: 'Payload too large' }, 413);
+    payload = JSON.parse(text);
+  } catch {
+    return jsonResponse({ ok: false, error: 'Invalid JSON body' }, 400);
+  }
+
+  const event = String(payload?.event || '').trim().toLowerCase();
+  if (!VALID_LANDING_EVENTS.has(event)) {
+    return jsonResponse({ ok: false, error: 'Invalid landing event' }, 400);
+  }
+  const source = normalizeSource(payload?.source);
+
+  if (env?.DB) {
+    try {
+      await env.DB.prepare(
+        `INSERT INTO landing_events_daily (day_bucket, event, source, count)
+         VALUES (?, ?, ?, 1)
+         ON CONFLICT(day_bucket, event, source) DO UPDATE SET
+           count = landing_events_daily.count + 1`
+      )
+        .bind(utcDayBucket(), event, source)
+        .run();
+    } catch (err) {
+      console.error(JSON.stringify({ event: 'web_telemetry_failed', error: String(err) }));
+    }
+  }
+
+  return jsonResponse({ ok: true }, 202);
+}
+
+async function handleAppTelemetry(request, env) {
+  if (request.method !== 'POST') {
+    return jsonResponse({ ok: false, error: 'Method not allowed' }, 405);
+  }
+  if (isBotRequest(request)) {
+    return noContentResponse();
+  }
+  let payload;
+  try {
+    const text = await request.text();
+    if (text.length > 4096) return jsonResponse({ ok: false, error: 'Payload too large' }, 413);
+    payload = JSON.parse(text);
+  } catch {
+    return jsonResponse({ ok: false, error: 'Invalid JSON body' }, 400);
+  }
+
+  const list = Array.isArray(payload?.events) ? payload.events.slice(0, 20) : [payload];
+  if (!env?.DB) {
+    return jsonResponse({ ok: true, recorded: 0 }, 202);
+  }
+
+  const dayBucket = utcDayBucket();
+  const stmts = [];
+  for (const ev of list) {
+    const stmt = buildAppTelemetryStmt(env.DB, dayBucket, ev);
+    if (stmt) stmts.push(stmt);
+  }
+
+  if (stmts.length === 0) {
+    return jsonResponse({ ok: false, error: 'No valid telemetry events' }, 400);
+  }
+
+  try {
+    if (stmts.length === 1) {
+      await stmts[0].run();
+    } else {
+      await env.DB.batch(stmts);
+    }
+  } catch (err) {
+    console.error(JSON.stringify({ event: 'app_telemetry_failed', error: String(err) }));
+  }
+
+  return jsonResponse({ ok: true, recorded: stmts.length }, 202);
 }
 
 export default {
@@ -44,7 +357,16 @@ export default {
         ok: true,
         service: 'gamerboy-feedback',
         configured: Boolean(env.GITHUB_TOKEN),
+        d1Bound: Boolean(env.DB),
       });
+    }
+
+    if (url.pathname === '/telemetry/web') {
+      return handleWebTelemetry(request, env);
+    }
+
+    if (url.pathname === '/telemetry/app') {
+      return handleAppTelemetry(request, env);
     }
 
     if (request.method !== 'POST' || url.pathname !== '/feedback') {
@@ -53,13 +375,28 @@ export default {
 
     let payload;
     try {
-      payload = await request.json();
+      const text = await request.text();
+      if (text.length > 4096) {
+        return jsonResponse({ ok: false, error: 'Payload too large.' }, 413);
+      }
+      payload = JSON.parse(text);
     } catch {
       return jsonResponse({ ok: false, error: 'Invalid JSON body' }, 400);
     }
 
+    const appName =
+      typeof payload?.app === 'string' && payload.app.trim().length > 0
+        ? payload.app.trim().slice(0, 60)
+        : 'GB Solitaire';
+    const appSlug = slugifyToken(appName, 32, 'gb-solitaire');
+    const rawCategory =
+      typeof payload?.category === 'string' ? payload.category.trim().toLowerCase() : 'other';
+    const category = VALID_CATEGORIES.has(rawCategory) ? rawCategory : 'other';
+    const platform = normalizePlatform(payload?.platform);
+
     // Silent honeypot check for automated spam
     if (payload && typeof payload.website === 'string' && payload.website.trim().length > 0) {
+      await recordFeedbackOutcome(env, { appSlug, category, platform, outcome: 'honeypot_blocked' });
       return jsonResponse({ ok: true, accepted: true }, 201);
     }
 
@@ -71,24 +408,26 @@ export default {
       );
     }
 
-    const appName =
-      typeof payload?.app === 'string' && payload.app.trim().length > 0
-        ? payload.app.trim().slice(0, 60)
-        : 'GB Solitaire';
+    // Hourly IP-hash rate limit guard against spam floods
+    const rateCheck = await checkAndIncrementFeedbackRateLimit(request, env);
+    if (rateCheck.limited) {
+      await recordFeedbackOutcome(env, { appSlug, category, platform, outcome: 'rate_limited' });
+      return jsonResponse(
+        { ok: false, error: 'Too many feedback submissions recently. Please try again later.' },
+        429
+      );
+    }
+
     const appVersion =
       typeof payload?.version === 'string' ? payload.version.trim().slice(0, 24) : '';
-    const rawCategory =
-      typeof payload?.category === 'string' ? payload.category.trim().toLowerCase() : 'other';
-    const category = VALID_CATEGORIES.has(rawCategory) ? rawCategory : 'other';
     const contact =
       typeof payload?.contact === 'string' ? payload.contact.trim().slice(0, 120) : '';
-    const platform =
-      typeof payload?.platform === 'string' ? payload.platform.trim().slice(0, 48) : 'unknown';
     const extra =
       typeof payload?.extra === 'string' ? payload.extra.trim().slice(0, 200) : '';
 
     if (!env.GITHUB_TOKEN) {
       console.error(JSON.stringify({ event: 'feedback_missing_token', appName, category }));
+      await recordFeedbackOutcome(env, { appSlug, category, platform, outcome: 'github_error' });
       return jsonResponse(
         { ok: false, error: 'Feedback service is not configured yet.' },
         503
@@ -112,7 +451,7 @@ export default {
       ...(contact ? [`- **Reply Contact:** ${contact}`] : []),
     ];
 
-    const labels = ['user-feedback', category, slugifyApp(appName)];
+    const labels = ['user-feedback', category, appSlug];
 
     const ghRes = await fetch(`https://api.github.com/repos/${repo}/issues`, {
       method: 'POST',
@@ -141,6 +480,7 @@ export default {
           detail: errText.slice(0, 300),
         })
       );
+      await recordFeedbackOutcome(env, { appSlug, category, platform, outcome: 'github_error' });
       return jsonResponse(
         { ok: false, error: 'Could not submit feedback right now. Please try again.' },
         502
@@ -148,6 +488,7 @@ export default {
     }
 
     const created = await ghRes.json();
+    await recordFeedbackOutcome(env, { appSlug, category, platform, outcome: 'submitted' });
     console.log(
       JSON.stringify({
         event: 'feedback_issue_created',

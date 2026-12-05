@@ -1,8 +1,17 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, StyleSheet, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-import { FeedbackModal, randomSeed, resolveTheme, THEMES, ThemeId } from '@gamerboy/core';
+import {
+  FeedbackModal,
+  type GamerBoyTelemetryEvent,
+  randomSeed,
+  resolveTheme,
+  sendGamerBoyTelemetry,
+  THEMES,
+  ThemeId,
+  trackReviewPrompt,
+} from '@gamerboy/core';
 import {
   AchievementDef,
   evaluateAchievements,
@@ -48,6 +57,8 @@ export default function App() {
   const [feedbackModalVisible, setFeedbackModalVisible] = useState(false);
   const [reviewPromptVisible, setReviewPromptVisible] = useState(false);
   const [newlyUnlockedBadges, setNewlyUnlockedBadges] = useState<AchievementDef[]>([]);
+  const settingsRef = useRef<UserSettings>(DEFAULT_SETTINGS);
+  const statsRef = useRef<PlayerStats>(DEFAULT_STATS);
 
   const handleOpenFeedback = useCallback(() => {
     setStatsModalVisible(false);
@@ -61,6 +72,7 @@ export default function App() {
     setStats((prev) => {
       if (prev.reviewPromptHandled) return prev;
       const next: PlayerStats = { ...prev, reviewPromptHandled: true };
+      statsRef.current = next;
       saveStats(next);
       return next;
     });
@@ -80,6 +92,8 @@ export default function App() {
         if (reconciledStats !== loadedStats) {
           saveStats(reconciledStats);
         }
+        settingsRef.current = loadedSettings;
+        statsRef.current = reconciledStats;
         setSettings(loadedSettings);
         setStats(reconciledStats);
         setActiveGame(loadedGame);
@@ -107,11 +121,44 @@ export default function App() {
   );
 
   const updateSettings = useCallback((partial: Partial<UserSettings>) => {
-    setSettings((prev) => {
-      const next = { ...prev, ...partial };
-      saveSettings(next);
-      return next;
-    });
+    const prev = settingsRef.current;
+    const next = { ...prev, ...partial };
+    settingsRef.current = next;
+
+    const settingEvents: GamerBoyTelemetryEvent[] = [];
+    if (partial.fourColorDeck !== undefined && partial.fourColorDeck !== prev.fourColorDeck) {
+      settingEvents.push({ type: 'setting', app: 'gb-solitaire', key: 'four_color_deck', value: partial.fourColorDeck ? 'on' : 'off' });
+    }
+    if (partial.leftHanded !== undefined && partial.leftHanded !== prev.leftHanded) {
+      settingEvents.push({ type: 'setting', app: 'gb-solitaire', key: 'left_handed', value: partial.leftHanded ? 'on' : 'off' });
+    }
+    if (partial.showTimerAndScore !== undefined && partial.showTimerAndScore !== prev.showTimerAndScore) {
+      settingEvents.push({ type: 'setting', app: 'gb-solitaire', key: 'zen_mode', value: partial.showTimerAndScore ? 'off' : 'on' });
+    }
+    if (partial.victoryCascadeEnabled !== undefined && partial.victoryCascadeEnabled !== prev.victoryCascadeEnabled) {
+      settingEvents.push({ type: 'setting', app: 'gb-solitaire', key: 'victory_cascade', value: partial.victoryCascadeEnabled ? 'on' : 'off' });
+    }
+    if (partial.dailyReminderEnabled !== undefined && partial.dailyReminderEnabled !== prev.dailyReminderEnabled) {
+      settingEvents.push({ type: 'setting', app: 'gb-solitaire', key: 'daily_reminder', value: partial.dailyReminderEnabled ? 'on' : 'off' });
+    }
+    if (partial.hapticsEnabled !== undefined && partial.hapticsEnabled !== prev.hapticsEnabled) {
+      settingEvents.push({ type: 'setting', app: 'gb-solitaire', key: 'haptics', value: partial.hapticsEnabled ? 'on' : 'off' });
+    }
+    if (partial.themeId !== undefined && partial.themeId !== prev.themeId) {
+      settingEvents.push({ type: 'setting', app: 'gb-solitaire', key: 'theme', value: partial.themeId });
+    }
+    if (partial.cardBackId !== undefined && partial.cardBackId !== prev.cardBackId) {
+      settingEvents.push({ type: 'setting', app: 'gb-solitaire', key: 'card_back', value: partial.cardBackId });
+    }
+    if (partial.drawMode !== undefined && partial.drawMode !== prev.drawMode) {
+      settingEvents.push({ type: 'setting', app: 'gb-solitaire', key: 'draw_mode', value: partial.drawMode === 3 ? 'draw3' : 'draw1' });
+    }
+    if (settingEvents.length > 0) {
+      sendGamerBoyTelemetry(settingEvents);
+    }
+
+    saveSettings(next);
+    setSettings(next);
   }, []);
 
   const handleToggleDailyReminder = useCallback(
@@ -142,6 +189,7 @@ export default function App() {
           currentStreak: resetStreak ? 0 : prev.currentStreak,
           recentSeeds,
         };
+        statsRef.current = next;
         saveStats(next);
         return next;
       });
@@ -176,6 +224,29 @@ export default function App() {
       setNewlyUnlockedBadges([]);
       setActiveGame(freshGame);
       recordNewDealStarted(seed, abandonedActiveGame);
+
+      const loopEvents: GamerBoyTelemetryEvent[] = [];
+      if (abandonedActiveGame && activeGame) {
+        loopEvents.push({
+          type: 'game_loop',
+          app: 'gb-solitaire',
+          event: 'abandoned',
+          drawMode: activeGame.drawMode === 3 ? 'draw3' : 'draw1',
+          dealType: activeGame.dealType,
+        });
+      }
+      loopEvents.push({
+        type: 'game_loop',
+        app: 'gb-solitaire',
+        event: 'started',
+        drawMode: drawMode === 3 ? 'draw3' : 'draw1',
+        dealType:
+          customSeed !== undefined && dealType === 'standard'
+            ? 'custom_seed'
+            : dealType,
+      });
+      sendGamerBoyTelemetry(loopEvents);
+
       setRoute('game');
       return freshGame;
     },
@@ -190,54 +261,73 @@ export default function App() {
   );
 
   const handleGameWon = useCallback((finalGame: GameState) => {
-    setStats((prev) => {
-      const newStreak = prev.currentStreak + 1;
-      const completedDailyDates =
-        finalGame.dealType === 'daily' &&
-        finalGame.dailyDate &&
-        !prev.completedDailyDates.includes(finalGame.dailyDate)
-          ? [...prev.completedDailyDates, finalGame.dailyDate].sort()
-          : prev.completedDailyDates;
+    const prev = statsRef.current;
+    const newStreak = prev.currentStreak + 1;
+    const completedDailyDates =
+      finalGame.dealType === 'daily' &&
+      finalGame.dailyDate &&
+      !prev.completedDailyDates.includes(finalGame.dailyDate)
+        ? [...prev.completedDailyDates, finalGame.dailyDate].sort()
+        : prev.completedDailyDates;
 
-      const candidate: PlayerStats = {
-        ...prev,
-        gamesWon: prev.gamesWon + 1,
-        draw3Wins:
-          (prev.draw3Wins ?? 0) + (finalGame.drawMode === 3 ? 1 : 0),
-        currentStreak: newStreak,
-        bestStreak: Math.max(prev.bestStreak, newStreak),
-        highScore: Math.max(prev.highScore, finalGame.score),
-        bestTimeSeconds:
-          prev.bestTimeSeconds === null
-            ? finalGame.elapsedSeconds
-            : Math.min(prev.bestTimeSeconds, finalGame.elapsedSeconds),
-        fewestMoves:
-          prev.fewestMoves === null
-            ? finalGame.moves
-            : Math.min(prev.fewestMoves, finalGame.moves),
-        completedDailyDates,
-      };
+    const candidate: PlayerStats = {
+      ...prev,
+      gamesWon: prev.gamesWon + 1,
+      draw3Wins:
+        (prev.draw3Wins ?? 0) + (finalGame.drawMode === 3 ? 1 : 0),
+      currentStreak: newStreak,
+      bestStreak: Math.max(prev.bestStreak, newStreak),
+      highScore: Math.max(prev.highScore, finalGame.score),
+      bestTimeSeconds:
+        prev.bestTimeSeconds === null
+          ? finalGame.elapsedSeconds
+          : Math.min(prev.bestTimeSeconds, finalGame.elapsedSeconds),
+      fewestMoves:
+        prev.fewestMoves === null
+          ? finalGame.moves
+          : Math.min(prev.fewestMoves, finalGame.moves),
+      completedDailyDates,
+    };
 
-      const { unlockedIds, newlyUnlocked } = evaluateAchievements(
-        candidate,
-        finalGame
-      );
-      if (newlyUnlocked.length > 0) {
-        setNewlyUnlockedBadges(newlyUnlocked);
-      }
+    const { unlockedIds, newlyUnlocked } = evaluateAchievements(
+      candidate,
+      finalGame
+    );
+    if (newlyUnlocked.length > 0) {
+      setNewlyUnlockedBadges(newlyUnlocked);
+    }
 
-      const next: PlayerStats = {
-        ...candidate,
-        unlockedAchievements: unlockedIds,
-      };
-      saveStats(next);
-      maybeRequestStoreReview(next.gamesWon);
-      return next;
-    });
+    const next: PlayerStats = {
+      ...candidate,
+      unlockedAchievements: unlockedIds,
+    };
+    statsRef.current = next;
+    setStats(next);
+    saveStats(next);
+    maybeRequestStoreReview(next.gamesWon);
+
+    const winEvents: GamerBoyTelemetryEvent[] = [
+      {
+        type: 'game_loop',
+        app: 'gb-solitaire',
+        event: 'won',
+        drawMode: finalGame.drawMode === 3 ? 'draw3' : 'draw1',
+        dealType: finalGame.dealType,
+      },
+      ...newlyUnlocked.map(
+        (badge): GamerBoyTelemetryEvent => ({
+          type: 'achievement',
+          app: 'gb-solitaire',
+          achievementId: badge.id,
+        })
+      ),
+    ];
+    sendGamerBoyTelemetry(winEvents);
   }, []);
 
   const handleResetStats = useCallback(() => {
     setNewlyUnlockedBadges([]);
+    statsRef.current = DEFAULT_STATS;
     setStats(DEFAULT_STATS);
     saveStats(DEFAULT_STATS);
   }, []);
@@ -314,7 +404,10 @@ export default function App() {
             }
             setRoute('home');
             if (justWon && stats.gamesWon >= 3 && !stats.reviewPromptHandled) {
-              setTimeout(() => setReviewPromptVisible(true), 350);
+              setTimeout(() => {
+                setReviewPromptVisible(true);
+                trackReviewPrompt('gb-solitaire', 'shown');
+              }, 350);
             }
           }}
           onOpenStats={() => setStatsModalVisible(true)}
@@ -338,14 +431,19 @@ export default function App() {
         theme={theme}
         gamesWon={stats.gamesWon}
         onRateApp={() => {
+          trackReviewPrompt('gb-solitaire', 'tapped_rate');
           markReviewPromptHandled();
           void triggerImmediateStoreReview();
         }}
         onSendFeedback={() => {
+          trackReviewPrompt('gb-solitaire', 'tapped_feedback');
           markReviewPromptHandled();
           handleOpenFeedback();
         }}
-        onDismiss={markReviewPromptHandled}
+        onDismiss={() => {
+          trackReviewPrompt('gb-solitaire', 'dismissed');
+          markReviewPromptHandled();
+        }}
       />
 
       <FeedbackModal
