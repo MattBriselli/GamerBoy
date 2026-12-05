@@ -39,9 +39,11 @@ Living backlog. Agents: surface the open items here at the end of each GamerBoy 
 - [x] More card backs & felts (6 table felts + 6 selectable card backs)
 - [x] Shareable win result + Play Custom Seed # (friends can race the exact same seed)
 - [x] Native In-App Review prompt (`expo-store-review` triggered after milestone wins — 3rd, 10th, 25th win)
-- [x] In-app Feedback & Support (`openFeedbackEmail` + `openStoreReviewPage` in Stats & Home footer — no shake gesture)
+- [x] In-app Feedback & Support (in-app `FeedbackModal` → Cloudflare Worker → GitHub Issues — no mailto, no shake)
+- [x] Classic Victory Card Cascade animation on win (toggleable in Settings)
+- [x] Zen Mode (toggleable Score/Timer) + Pause Board overlay (freezes clock & hides cards)
+- [x] Daily Streak Reminders (toggleable 7:00 PM local notification via `expo-notifications`)
 - [ ] Pre-prompt review/feedback dialogues (friendly in-app feedback + review flow compliant with Apple HIG / Play policy)
-- [ ] Daily streak reminders (local notifications via `expo-notifications`)
 - [ ] Same-Seed Race multiplayer (needs `@gamerboy/multiplayer` transport)
 
 ## 🃏 Studio Cadence: 1 App / Week (reusing shared packages, `GB <Game>` display names)

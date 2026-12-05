@@ -35,6 +35,12 @@
           "resizeMode": "contain",
           "backgroundColor": "#0C4A31"
         }
+      ],
+      [
+        "expo-notifications",
+        {
+          "enableRemoteNotifications": false
+        }
       ]
     ],
     "extra": {

@@ -11,6 +11,10 @@ export interface TopHudProps {
   dealType: DealType;
   drawMode: DrawMode;
   dailyDate?: string;
+  showTimerAndScore?: boolean;
+  canPause?: boolean;
+  isPaused?: boolean;
+  onTogglePause?: () => void;
   onBackToMenu: () => void;
   onOpenStats: () => void;
 }
@@ -29,6 +33,10 @@ export function TopHud({
   dealType,
   drawMode,
   dailyDate,
+  showTimerAndScore = true,
+  canPause = false,
+  isPaused = false,
+  onTogglePause,
   onBackToMenu,
   onOpenStats,
 }: TopHudProps) {
@@ -85,27 +93,65 @@ export function TopHud({
         </View>
       </View>
 
-      <Pressable
-        onPress={onOpenStats}
-        style={styles.statsGroup}
-        accessibilityRole="button"
-        accessibilityLabel="View player statistics"
-      >
-        <View style={styles.metricCol}>
-          <Text style={[styles.metricLabel, { color: theme.textMuted }]}>SCORE</Text>
-          <Text style={[styles.metricValue, { color: theme.textPrimary }]}>{score}</Text>
-        </View>
-        <View style={styles.metricCol}>
-          <Text style={[styles.metricLabel, { color: theme.textMuted }]}>TIME</Text>
-          <Text style={[styles.metricValue, { color: theme.textPrimary }]}>
-            {formatDuration(elapsedSeconds)}
-          </Text>
-        </View>
-        <View style={styles.metricCol}>
-          <Text style={[styles.metricLabel, { color: theme.textMuted }]}>MOVES</Text>
-          <Text style={[styles.metricValue, { color: theme.textPrimary }]}>{moves}</Text>
-        </View>
-      </Pressable>
+      <View style={styles.rightGroup}>
+        {showTimerAndScore ? (
+          <Pressable
+            onPress={onOpenStats}
+            style={styles.statsGroup}
+            accessibilityRole="button"
+            accessibilityLabel="View player statistics"
+          >
+            <View style={styles.metricCol}>
+              <Text style={[styles.metricLabel, { color: theme.textMuted }]}>SCORE</Text>
+              <Text style={[styles.metricValue, { color: theme.textPrimary }]}>{score}</Text>
+            </View>
+            <View style={styles.metricCol}>
+              <Text style={[styles.metricLabel, { color: theme.textMuted }]}>TIME</Text>
+              <Text style={[styles.metricValue, { color: theme.textPrimary }]}>
+                {formatDuration(elapsedSeconds)}
+              </Text>
+            </View>
+            <View style={styles.metricCol}>
+              <Text style={[styles.metricLabel, { color: theme.textMuted }]}>MOVES</Text>
+              <Text style={[styles.metricValue, { color: theme.textPrimary }]}>{moves}</Text>
+            </View>
+          </Pressable>
+        ) : (
+          <Pressable
+            onPress={onOpenStats}
+            style={[
+              styles.zenBadge,
+              { backgroundColor: theme.slotBg, borderColor: theme.surfaceBorder },
+            ]}
+            accessibilityRole="button"
+            accessibilityLabel="Zen mode active — open settings"
+          >
+            <Text style={[styles.zenText, { color: theme.textSecondary }]}>
+              ✦ ZEN
+            </Text>
+          </Pressable>
+        )}
+
+        {canPause && onTogglePause && (
+          <Pressable
+            onPress={onTogglePause}
+            style={({ pressed }) => [
+              styles.pauseBtn,
+              {
+                backgroundColor: theme.surfaceElevated,
+                borderColor: theme.surfaceBorder,
+                opacity: pressed ? 0.7 : 1,
+              },
+            ]}
+            accessibilityRole="button"
+            accessibilityLabel={isPaused ? 'Resume game' : 'Pause game'}
+          >
+            <Text style={[styles.pauseText, { color: theme.textPrimary }]}>
+              {isPaused ? '▶' : '⏸'}
+            </Text>
+          </Pressable>
+        )}
+      </View>
     </View>
   );
 }
@@ -125,6 +171,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 6,
     flexShrink: 1,
+  },
+  rightGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    flexShrink: 0,
   },
   menuButton: {
     paddingHorizontal: 10,
@@ -150,7 +202,7 @@ const styles = StyleSheet.create({
   statsGroup: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: 9,
     flexShrink: 0,
   },
   metricCol: {
@@ -165,5 +217,28 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '800',
     fontVariant: ['tabular-nums'],
+  },
+  zenBadge: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 8,
+    borderWidth: 1,
+  },
+  zenText: {
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 0.8,
+  },
+  pauseBtn: {
+    width: 30,
+    height: 30,
+    borderRadius: 8,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  pauseText: {
+    fontSize: 12,
+    fontWeight: '800',
   },
 });

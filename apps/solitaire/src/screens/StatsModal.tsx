@@ -32,6 +32,7 @@ export interface StatsModalProps {
   stats: PlayerStats;
   onClose: () => void;
   onOpenFeedback: () => void;
+  onToggleDailyReminder: (enabled: boolean) => void;
   onUpdateSettings: (partial: Partial<UserSettings>) => void;
   onResetStats: () => void;
 }
@@ -43,6 +44,7 @@ export function StatsModal({
   stats,
   onClose,
   onOpenFeedback,
+  onToggleDailyReminder,
   onUpdateSettings,
   onResetStats,
 }: StatsModalProps) {
@@ -420,6 +422,95 @@ export function StatsModal({
                   })}
                 </View>
               </View>
+
+              <View
+                style={[
+                  styles.divider,
+                  { backgroundColor: theme.surfaceBorder },
+                ]}
+              />
+
+              <View style={styles.settingRow}>
+                <View style={{ flex: 1 }}>
+                  <Text
+                    style={[styles.settingTitle, { color: theme.textPrimary }]}
+                  >
+                    Show Score &amp; Timer
+                  </Text>
+                  <Text
+                    style={[styles.settingSub, { color: theme.textMuted }]}
+                  >
+                    Turn off for relaxed Zen Mode
+                  </Text>
+                </View>
+                <Switch
+                  value={settings.showTimerAndScore ?? true}
+                  onValueChange={(val) =>
+                    onUpdateSettings({ showTimerAndScore: val })
+                  }
+                  trackColor={{ false: '#64748B', true: theme.accent }}
+                />
+              </View>
+
+              <View
+                style={[
+                  styles.divider,
+                  { backgroundColor: theme.surfaceBorder },
+                ]}
+              />
+
+              <View style={styles.settingRow}>
+                <View style={{ flex: 1 }}>
+                  <Text
+                    style={[styles.settingTitle, { color: theme.textPrimary }]}
+                  >
+                    Victory Card Cascade
+                  </Text>
+                  <Text
+                    style={[styles.settingSub, { color: theme.textMuted }]}
+                  >
+                    Classic falling card celebration when you win
+                  </Text>
+                </View>
+                <Switch
+                  value={settings.victoryCascadeEnabled ?? true}
+                  onValueChange={(val) =>
+                    onUpdateSettings({ victoryCascadeEnabled: val })
+                  }
+                  trackColor={{ false: '#64748B', true: theme.accent }}
+                />
+              </View>
+
+              {Platform.OS !== 'web' && (
+                <>
+                  <View
+                    style={[
+                      styles.divider,
+                      { backgroundColor: theme.surfaceBorder },
+                    ]}
+                  />
+
+                  <View style={styles.settingRow}>
+                    <View style={{ flex: 1 }}>
+                      <Text
+                        style={[styles.settingTitle, { color: theme.textPrimary }]}
+                      >
+                        Daily Streak Reminder
+                      </Text>
+                      <Text
+                        style={[styles.settingSub, { color: theme.textMuted }]}
+                      >
+                        Gentle 7:00 PM local reminder for the Daily Challenge
+                      </Text>
+                    </View>
+                    <Switch
+                      value={settings.dailyReminderEnabled ?? false}
+                      onValueChange={onToggleDailyReminder}
+                      trackColor={{ false: '#64748B', true: theme.accent }}
+                    />
+                  </View>
+                </>
+              )}
 
               <View
                 style={[

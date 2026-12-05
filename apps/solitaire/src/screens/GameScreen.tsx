@@ -22,6 +22,7 @@ import {
 import { BottomToolbar } from '../components/BottomToolbar';
 import { GameBoard } from '../components/GameBoard';
 import { formatDuration, TopHud } from '../components/TopHud';
+import { VictoryCascade } from '../components/VictoryCascade';
 import { AchievementDef } from '../engine/achievements';
 import {
   canAutoComplete,
@@ -42,6 +43,8 @@ export interface GameScreenProps {
   game: GameState;
   theme: AppTheme;
   hapticsEnabled: boolean;
+  victoryCascadeEnabled?: boolean;
+  showTimerAndScore?: boolean;
   highScore: number;
   newlyUnlockedBadges?: AchievementDef[];
   isPaused?: boolean;
@@ -61,6 +64,8 @@ export function GameScreen({
   game,
   theme,
   hapticsEnabled,
+  victoryCascadeEnabled = true,
+  showTimerAndScore = true,
   highScore,
   newlyUnlockedBadges = [],
   isPaused = false,
@@ -76,6 +81,7 @@ export function GameScreen({
   const [activeHint, setActiveHint] = useState<HintSuggestion | null>(null);
   const [isAutoCompleting, setIsAutoCompleting] = useState(false);
   const [dealMenuVisible, setDealMenuVisible] = useState(false);
+  const [userPaused, setUserPaused] = useState(false);
   const [seedInput, setSeedInput] = useState('');
   const [shareFeedback, setShareFeedback] = useState(false);
   const [elevatedIds, setElevatedIds] = useState<ReadonlySet<string>>(EMPTY_SET);
@@ -100,6 +106,7 @@ export function GameScreen({
     if (game.isWon && wonReportedSeedRef.current !== winKey) {
       wonReportedSeedRef.current = winKey;
       setIsAutoCompleting(false);
+      setUserPaused(false);
       setShareFeedback(false);
       triggerSuccessHaptic(hapticsEnabled);
       onGameWon({ ...game, elapsedSeconds: liveSecondsRef.current });
@@ -128,12 +135,21 @@ export function GameScreen({
 
   // Lightweight local 1-second clock — updates TopHud ONLY without re-rendering GameBoard!
   useEffect(() => {
-    if (game.isWon || !hasMoves || dealMenuVisible || isPaused || !isAppActive) return;
+    if (
+      game.isWon ||
+      !hasMoves ||
+      dealMenuVisible ||
+      isPaused ||
+      userPaused ||
+      !isAppActive
+    ) {
+      return;
+    }
     const timer = setInterval(() => {
       setLiveSeconds((s) => s + 1);
     }, 1000);
     return () => clearInterval(timer);
-  }, [game.isWon, hasMoves, dealMenuVisible, isPaused, isAppActive]);
+  }, [game.isWon, hasMoves, dealMenuVisible, isPaused, userPaused, isAppActive]);
 
   // Auto-clear hint highlight after 3.2s
   useEffect(() => {
@@ -375,6 +391,10 @@ export function GameScreen({
           dealType={game.dealType}
           drawMode={game.drawMode}
           dailyDate={game.dailyDate}
+          showTimerAndScore={showTimerAndScore}
+          canPause={hasMoves && !game.isWon}
+          isPaused={userPaused}
+          onTogglePause={() => setUserPaused((p) => !p)}
           onBackToMenu={handleLeaveToMenu}
           onOpenStats={onOpenStats}
         />
@@ -404,6 +424,65 @@ export function GameScreen({
           onAutoCompletePress={() => setIsAutoCompleting(true)}
         />
       </SafeAreaView>
+
+      {/* Pause Overlay — obscures cards while the timer is frozen */}
+      <Modal
+        visible={userPaused && !game.isWon}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setUserPaused(false)}
+      >
+        <View
+          style={[
+            styles.pauseBackdrop,
+            { backgroundColor: theme.tableGradient[2] },
+          ]}
+        >
+          <View
+            style={[
+              styles.sheetCard,
+              {
+                backgroundColor: theme.surfaceElevated,
+                borderColor: theme.accent,
+              },
+            ]}
+          >
+            <Text style={styles.victoryTrophy}>⏸️</Text>
+            <Text style={[styles.sheetTitle, { color: theme.textPrimary }]}>
+              Game Paused
+            </Text>
+            <Text style={[styles.sheetSub, { color: theme.textMuted }]}>
+              {showTimerAndScore
+                ? `Time ${formatDuration(liveSeconds)} • Score ${game.score} • ${game.moves} moves`
+                : `Seed #${game.seed} • Draw ${game.drawMode}`}
+            </Text>
+
+            <Pressable
+              onPress={() => setUserPaused(false)}
+              style={[styles.sheetPrimaryBtn, { backgroundColor: theme.accent }]}
+            >
+              <Text style={[styles.sheetPrimaryText, { color: theme.accentText }]}>
+                ▶ Resume Game
+              </Text>
+            </Pressable>
+
+            <Pressable
+              onPress={() => {
+                setUserPaused(false);
+                handleLeaveToMenu();
+              }}
+              style={[
+                styles.sheetOptionBtn,
+                { backgroundColor: theme.surface, borderColor: theme.surfaceBorder },
+              ]}
+            >
+              <Text style={[styles.sheetOptionText, { color: theme.textPrimary }]}>
+                Back to Main Menu
+              </Text>
+            </Pressable>
+          </View>
+        </View>
+      </Modal>
 
       {/* New Deal Action Sheet */}
       <Modal
@@ -521,6 +600,10 @@ export function GameScreen({
         onRequestClose={handleLeaveToMenu}
       >
         <View style={styles.backdrop}>
+          <VictoryCascade
+            visible={game.isWon && victoryCascadeEnabled}
+            theme={theme}
+          />
           <View
             style={[
               styles.victoryCard,
@@ -661,6 +744,12 @@ const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
     backgroundColor: 'rgba(0,0,0,0.62)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 20,
+  },
+  pauseBackdrop: {
+    flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
     padding: 20,

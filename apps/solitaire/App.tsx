@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Alert, StyleSheet, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { FeedbackModal, randomSeed, resolveTheme, THEMES, ThemeId } from '@gamerboy/core';
@@ -26,6 +26,10 @@ import {
   saveStats,
   UserSettings,
 } from './src/storage/persistence';
+import {
+  configureDailyReminderHandler,
+  syncDailyReminder,
+} from './src/utils/dailyReminder';
 import { maybeRequestStoreReview } from './src/utils/storeReview';
 
 type ActiveRoute = 'home' | 'game' | 'daily';
@@ -48,6 +52,7 @@ export default function App() {
 
   // Hydrate persisted state on cold boot
   useEffect(() => {
+    configureDailyReminderHandler();
     Promise.all([loadSettings(), loadStats(), loadActiveGame()])
       .then(([loadedSettings, loadedStats, loadedGame]) => {
         // Backfill achievements for returning players with existing stats
@@ -87,6 +92,22 @@ export default function App() {
       return next;
     });
   }, []);
+
+  const handleToggleDailyReminder = useCallback(
+    (enabled: boolean) => {
+      void (async () => {
+        const result = await syncDailyReminder(enabled);
+        if (enabled && result.permissionDenied) {
+          Alert.alert(
+            'Notifications Disabled',
+            'Enable notifications for GB Solitaire in your device Settings to receive Daily Challenge reminders.'
+          );
+        }
+        updateSettings({ dailyReminderEnabled: result.enabled });
+      })();
+    },
+    [updateSettings]
+  );
 
   const recordNewDealStarted = useCallback(
     (seedUsed?: number, resetStreak: boolean = false) => {
@@ -251,6 +272,8 @@ export default function App() {
           game={activeGame}
           theme={theme}
           hapticsEnabled={settings.hapticsEnabled}
+          victoryCascadeEnabled={settings.victoryCascadeEnabled ?? true}
+          showTimerAndScore={settings.showTimerAndScore ?? true}
           highScore={stats.highScore}
           newlyUnlockedBadges={newlyUnlockedBadges}
           isPaused={statsModalVisible || feedbackModalVisible}
@@ -279,6 +302,7 @@ export default function App() {
         stats={stats}
         onClose={() => setStatsModalVisible(false)}
         onOpenFeedback={handleOpenFeedback}
+        onToggleDailyReminder={handleToggleDailyReminder}
         onUpdateSettings={updateSettings}
         onResetStats={handleResetStats}
       />

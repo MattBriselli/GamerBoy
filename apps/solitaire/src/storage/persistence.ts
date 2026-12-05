@@ -12,6 +12,9 @@ export interface UserSettings {
   themeId: ThemeId;
   cardBackId: CardBackId;
   hapticsEnabled: boolean;
+  victoryCascadeEnabled: boolean;
+  showTimerAndScore: boolean;
+  dailyReminderEnabled: boolean;
 }
 
 export interface PlayerStats {
@@ -33,6 +36,9 @@ export const DEFAULT_SETTINGS: UserSettings = {
   themeId: 'emerald',
   cardBackId: 'match',
   hapticsEnabled: true,
+  victoryCascadeEnabled: true,
+  showTimerAndScore: true,
+  dailyReminderEnabled: false,
 };
 
 export const DEFAULT_STATS: PlayerStats = {
