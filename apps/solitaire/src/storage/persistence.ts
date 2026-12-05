@@ -15,6 +15,7 @@ export interface UserSettings {
   victoryCascadeEnabled: boolean;
   showTimerAndScore: boolean;
   dailyReminderEnabled: boolean;
+  leftHanded: boolean;
 }
 
 export interface PlayerStats {
@@ -39,6 +40,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   victoryCascadeEnabled: true,
   showTimerAndScore: true,
   dailyReminderEnabled: false,
+  leftHanded: false,
 };
 
 export const DEFAULT_STATS: PlayerStats = {

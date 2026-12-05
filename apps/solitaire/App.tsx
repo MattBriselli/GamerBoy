@@ -274,6 +274,7 @@ export default function App() {
           hapticsEnabled={settings.hapticsEnabled}
           victoryCascadeEnabled={settings.victoryCascadeEnabled ?? true}
           showTimerAndScore={settings.showTimerAndScore ?? true}
+          leftHanded={settings.leftHanded ?? false}
           highScore={stats.highScore}
           newlyUnlockedBadges={newlyUnlockedBadges}
           isPaused={statsModalVisible || feedbackModalVisible}

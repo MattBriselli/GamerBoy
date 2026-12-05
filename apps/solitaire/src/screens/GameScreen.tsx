@@ -45,6 +45,7 @@ export interface GameScreenProps {
   hapticsEnabled: boolean;
   victoryCascadeEnabled?: boolean;
   showTimerAndScore?: boolean;
+  leftHanded?: boolean;
   highScore: number;
   newlyUnlockedBadges?: AchievementDef[];
   isPaused?: boolean;
@@ -66,6 +67,7 @@ export function GameScreen({
   hapticsEnabled,
   victoryCascadeEnabled = true,
   showTimerAndScore = true,
+  leftHanded = false,
   highScore,
   newlyUnlockedBadges = [],
   isPaused = false,
@@ -402,6 +404,7 @@ export function GameScreen({
         <GameBoard
           game={game}
           theme={theme}
+          leftHanded={leftHanded}
           activeHint={activeHint}
           elevatedIds={elevatedIds}
           onElevateIds={handleElevateIds}

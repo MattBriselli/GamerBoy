@@ -435,6 +435,35 @@ export function StatsModal({
                   <Text
                     style={[styles.settingTitle, { color: theme.textPrimary }]}
                   >
+                    Left-Handed Layout
+                  </Text>
+                  <Text
+                    style={[styles.settingSub, { color: theme.textMuted }]}
+                  >
+                    Moves Stock &amp; Waste to the right, Foundations to the left
+                  </Text>
+                </View>
+                <Switch
+                  value={settings.leftHanded ?? false}
+                  onValueChange={(val) =>
+                    onUpdateSettings({ leftHanded: val })
+                  }
+                  trackColor={{ false: '#64748B', true: theme.accent }}
+                />
+              </View>
+
+              <View
+                style={[
+                  styles.divider,
+                  { backgroundColor: theme.surfaceBorder },
+                ]}
+              />
+
+              <View style={styles.settingRow}>
+                <View style={{ flex: 1 }}>
+                  <Text
+                    style={[styles.settingTitle, { color: theme.textPrimary }]}
+                  >
                     Show Score &amp; Timer
                   </Text>
                   <Text

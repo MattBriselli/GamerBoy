@@ -11,6 +11,11 @@ export interface BoardMetrics {
   availableTableauHeight: number;
   wasteFanStep: number;
   slotRadius: number;
+  leftHanded: boolean;
+  stockCol: number;
+  wasteCol: number;
+  wasteFanDir: 1 | -1;
+  foundationCol: (fIdx: number) => number;
   colX: (col: number) => number;
 }
 
@@ -23,7 +28,11 @@ export interface CardBoardPose {
   zOrder: number;
 }
 
-export function computeBoardMetrics(width: number, height: number): BoardMetrics {
+export function computeBoardMetrics(
+  width: number,
+  height: number,
+  leftHanded: boolean = false
+): BoardMetrics {
   const horizontalPad = 10;
   const usableWidth = Math.min(540, Math.max(300, width)) - horizontalPad * 2;
   const colGap = usableWidth > 440 ? 8 : 5;
@@ -39,6 +48,10 @@ export function computeBoardMetrics(width: number, height: number): BoardMetrics
   const wasteFanStep = Math.round(cardWidth * 0.34);
   const slotRadius = Math.max(6, Math.round(cardWidth * 0.12));
   const colX = (col: number) => col * (cardWidth + colGap);
+  const stockCol = leftHanded ? 6 : 0;
+  const wasteCol = leftHanded ? 5 : 1;
+  const wasteFanDir: 1 | -1 = leftHanded ? -1 : 1;
+  const foundationCol = (fIdx: number) => (leftHanded ? fIdx : 3 + fIdx);
 
   return {
     boardWidth: cardWidth * 7 + colGap * 6,
@@ -51,6 +64,11 @@ export function computeBoardMetrics(width: number, height: number): BoardMetrics
     availableTableauHeight,
     wasteFanStep,
     slotRadius,
+    leftHanded,
+    stockCol,
+    wasteCol,
+    wasteFanDir,
+    foundationCol,
     colX,
   };
 }
@@ -96,8 +114,8 @@ export function computeAllCardPoses(
 ): Map<string, CardBoardPose> {
   const poses = new Map<string, CardBoardPose>();
 
-  // 1. Stock (col 0)
-  const stockX = m.colX(0);
+  // 1. Stock (col 0 right-handed, col 6 left-handed)
+  const stockX = m.colX(m.stockCol);
   state.stock.forEach((card, idx) => {
     poses.set(card.id, {
       x: stockX,
@@ -109,7 +127,7 @@ export function computeAllCardPoses(
     });
   });
 
-  // 2. Waste (col 1, top 1 or 3 fanned)
+  // 2. Waste (col 1 fanning right, or col 5 fanning left)
   const visibleCount =
     drawMode === 3
       ? Math.min(3, state.waste.length)
@@ -119,7 +137,7 @@ export function computeAllCardPoses(
   state.waste.forEach((card, idx) => {
     const fanSlot = idx < firstVisibleIdx ? 0 : idx - firstVisibleIdx;
     poses.set(card.id, {
-      x: m.colX(1) + fanSlot * m.wasteFanStep,
+      x: m.colX(m.wasteCol) + fanSlot * m.wasteFanStep * m.wasteFanDir,
       y: m.topPadding,
       faceUp: card.faceUp,
       zone: 'waste',
@@ -128,9 +146,9 @@ export function computeAllCardPoses(
     });
   });
 
-  // 3. Foundations (cols 3..6)
+  // 3. Foundations (cols 3..6 right-handed, cols 0..3 left-handed)
   state.foundations.forEach((pile, fIdx) => {
-    const fx = m.colX(3 + fIdx);
+    const fx = m.colX(m.foundationCol(fIdx));
     pile.forEach((card, idx) => {
       poses.set(card.id, {
         x: fx,

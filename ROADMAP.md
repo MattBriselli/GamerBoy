@@ -42,6 +42,7 @@ Living backlog. Agents: surface the open items here at the end of each GamerBoy 
 - [x] In-app Feedback & Support (in-app `FeedbackModal` → Cloudflare Worker → GitHub Issues — no mailto, no shake)
 - [x] Classic Victory Card Cascade animation on win (toggleable in Settings)
 - [x] Zen Mode (toggleable Score/Timer) + Pause Board overlay (freezes clock & hides cards)
+- [x] Left-Handed Layout (toggleable — mirrors Stock/Waste to right & Foundations to left)
 - [x] Daily Streak Reminders (toggleable 7:00 PM local notification via `expo-notifications`)
 - [ ] Pre-prompt review/feedback dialogues (friendly in-app feedback + review flow compliant with Apple HIG / Play policy)
 - [ ] Same-Seed Race multiplayer (needs `@gamerboy/multiplayer` transport)

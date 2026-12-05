@@ -39,6 +39,7 @@ const ORDERED_CARDS = createOrderedDeck();
 export interface GameBoardProps {
   game: GameState;
   theme: AppTheme;
+  leftHanded?: boolean;
   activeHint: HintSuggestion | null;
   elevatedIds: ReadonlySet<string>;
   onElevateIds: (ids: string[]) => void;
@@ -108,8 +109,9 @@ function hitTestBoard(
 ): HitResult {
   // 1. Top row: Stock, Waste, Foundations
   if (by >= m.topPadding - 8 && by <= m.topPadding + m.cardHeight + 8) {
-    // Stock slot (col 0)
-    if (bx >= m.colX(0) - 6 && bx <= m.colX(0) + m.cardWidth + 6) {
+    // Stock slot
+    const stockX = m.colX(m.stockCol);
+    if (bx >= stockX - 6 && bx <= stockX + m.cardWidth + 6) {
       return { type: 'stock' };
     }
 
@@ -130,9 +132,9 @@ function hitTestBoard(
       }
     }
 
-    // Foundations 0..3 (cols 3..6)
+    // Foundations 0..3
     for (let f = 0; f < 4; f++) {
-      const fx = m.colX(3 + f);
+      const fx = m.colX(m.foundationCol(f));
       if (bx >= fx - 4 && bx <= fx + m.cardWidth + 4) {
         const pile = game.foundations[f];
         if (pile.length > 0) {
@@ -187,7 +189,7 @@ function computeDropTarget(
   if (centerY < m.tableauTop - m.sectionGap * 0.25) {
     let bestFoundation: { loc: PileLocation; dist: number } | null = null;
     for (let f = 0; f < 4; f++) {
-      const slotCenterX = m.colX(3 + f) + m.cardWidth / 2;
+      const slotCenterX = m.colX(m.foundationCol(f)) + m.cardWidth / 2;
       const slotCenterY = m.topPadding + m.cardHeight / 2;
       const dist = Math.hypot(centerX - slotCenterX, centerY - slotCenterY);
       const candidate: PileLocation = { zone: 'foundation', index: f };
@@ -218,6 +220,7 @@ function computeDropTarget(
 export const GameBoard = memo(function GameBoard({
   game,
   theme,
+  leftHanded = false,
   activeHint,
   elevatedIds,
   onElevateIds,
@@ -233,8 +236,13 @@ export const GameBoard = memo(function GameBoard({
   const [hoverKey, setHoverKey] = useState<string | null>(null);
 
   const metrics: BoardMetrics = useMemo(
-    () => computeBoardMetrics(layout?.width ?? 375, layout?.height ?? 520),
-    [layout]
+    () =>
+      computeBoardMetrics(
+        layout?.width ?? 375,
+        layout?.height ?? 520,
+        leftHanded
+      ),
+    [layout, leftHanded]
   );
 
   const poses = useMemo(
@@ -286,7 +294,7 @@ export const GameBoard = memo(function GameBoard({
     prevLayoutKeyRef.current = layoutKey;
     prevDealKeyRef.current = dealKey;
 
-    const stockX = metrics.colX(0);
+    const stockX = metrics.colX(metrics.stockCol);
     const stockY = metrics.topPadding;
 
     let staggerIdx = 0;
@@ -645,7 +653,7 @@ export const GameBoard = memo(function GameBoard({
               style={[
                 styles.slotBase,
                 {
-                  left: metrics.colX(0),
+                  left: metrics.colX(metrics.stockCol),
                   top: metrics.topPadding,
                   width: metrics.cardWidth,
                   height: metrics.cardHeight,
@@ -666,7 +674,7 @@ export const GameBoard = memo(function GameBoard({
               style={[
                 styles.slotBase,
                 {
-                  left: metrics.colX(1),
+                  left: metrics.colX(metrics.wasteCol),
                   top: metrics.topPadding,
                   width: metrics.cardWidth,
                   height: metrics.cardHeight,
@@ -687,7 +695,7 @@ export const GameBoard = memo(function GameBoard({
                   style={[
                     styles.slotBase,
                     {
-                      left: metrics.colX(3 + fIdx),
+                      left: metrics.colX(metrics.foundationCol(fIdx)),
                       top: metrics.topPadding,
                       width: metrics.cardWidth,
                       height: metrics.cardHeight,
@@ -823,7 +831,7 @@ export const GameBoard = memo(function GameBoard({
               style={[
                 styles.stockCountBadge,
                 {
-                  left: metrics.colX(0) + metrics.cardWidth - 24,
+                  left: metrics.colX(metrics.stockCol) + metrics.cardWidth - 24,
                   top: metrics.topPadding + metrics.cardHeight - 19,
                 },
               ]}
