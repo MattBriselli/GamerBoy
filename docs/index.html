@@ -332,6 +332,28 @@
 
   <script>
     const TELEMETRY_WEB_URL = 'https://gamerboy-feedback.mattbriselli.workers.dev/telemetry/web';
+    const isAnalyticsIgnored = (() => {
+      try {
+        const u = new URL(window.location.href);
+        const p = u.searchParams.get('ignore_analytics');
+        if (p === '1' || p === '0') {
+          if (p === '1') localStorage.setItem('ignore_analytics', '1');
+          else localStorage.removeItem('ignore_analytics');
+          u.searchParams.delete('ignore_analytics');
+          window.history.replaceState(null, '', u.pathname + u.search + u.hash);
+          const toast = document.createElement('div');
+          toast.textContent = p === '1'
+            ? 'Owner mode ON — excluded from GamerBoy web telemetry'
+            : 'GamerBoy web telemetry re-enabled on this device';
+          toast.style.cssText = 'position:fixed;bottom:20px;left:50%;transform:translateX(-50%);z-index:99999;background:#111827;color:#f8fafc;border:1px solid rgba(255,255,255,.18);padding:10px 16px;border-radius:999px;font:600 13px/1.3 system-ui,sans-serif;box-shadow:0 10px 30px rgba(0,0,0,.35);';
+          document.body.appendChild(toast);
+          setTimeout(() => toast.remove(), 3500);
+        }
+        return localStorage.getItem('ignore_analytics') === '1';
+      } catch {
+        return false;
+      }
+    })();
     const attributionSource = (() => {
       try {
         const params = new URLSearchParams(window.location.search);
@@ -343,6 +365,7 @@
     })();
 
     function sendWebEvent(eventName, useBeacon = false) {
+      if (isAnalyticsIgnored) return;
       if (typeof navigator !== 'undefined' && navigator.webdriver === true) return;
       const body = JSON.stringify({ event: eventName, source: attributionSource });
       if (useBeacon && typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
