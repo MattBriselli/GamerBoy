@@ -32,7 +32,8 @@ Run lint and typecheck before declaring any task done.
 ## Building with EAS
 
 - **Default to local iOS builds (`--local`) to preserve EAS Free-tier cloud quota:** Matt's default iOS ship/preview workflow is `npm run testflight` (which builds locally with Xcode via `eas build --platform ios --profile production --local --output ./build-ios.ipa`, submits to TestFlight via `eas submit --path`, and cleans up the `.ipa`). Use `npm run testflight:cloud` only when away from Xcode.
-- **Prefer OTA for JS/UI changes:** run `npm run ota` (`eas update`) whenever native packages and `app.json` haven't changed. `eas.json` has `autoIncrement: true` on `production` so build numbers increment automatically on native builds.
+- **Prefer OTA for JS/UI changes:** run `npm run ota` (`eas update`) from any OS (including Linux Codespaces) whenever native packages and `app.json` haven't changed. `eas.json` has `autoIncrement: true` on `production` so build numbers increment automatically on native builds.
+- **Native builds from Linux/Codespaces:** trigger `gh workflow run ios-testflight.yml` (uses GitHub's `macos-latest` runner, 0 EAS cloud credits; requires `EXPO_TOKEN` repo secret).
 Docs: https://docs.expo.dev/eas/index.md
 
 ## Rules

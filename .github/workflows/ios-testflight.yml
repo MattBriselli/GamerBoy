@@ -1,0 +1,56 @@
+name: iOS TestFlight (macOS Local Build)
+
+on:
+  workflow_dispatch:
+    inputs:
+      submit:
+        description: "Submit .ipa to TestFlight after building"
+        type: boolean
+        default: true
+
+jobs:
+  build-ios:
+    name: Build & Submit GB Solitaire iOS (0 EAS cloud credits)
+    runs-on: macos-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Verify EXPO_TOKEN secret
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: |
+          if [ -z "$EXPO_TOKEN" ]; then
+            echo "::error::Missing EXPO_TOKEN repository secret. Create a token at https://expo.dev/accounts/eatbrandbite/settings/access-tokens and add it as EXPO_TOKEN in GitHub repo secrets."
+            exit 1
+          fi
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Setup EAS CLI
+        uses: expo/expo-github-action@v8
+        with:
+          eas-version: latest
+          token: ${{ secrets.EXPO_TOKEN }}
+
+      - name: Install workspace dependencies
+        run: npm ci
+
+      - name: Build iOS .ipa locally on macOS runner
+        working-directory: apps/solitaire
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: eas build --platform ios --profile production --local --non-interactive --output ./build-ios.ipa
+
+      - name: Submit .ipa to TestFlight
+        if: ${{ inputs.submit }}
+        working-directory: apps/solitaire
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: eas submit --platform ios --profile production --path ./build-ios.ipa --non-interactive
