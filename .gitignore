@@ -43,3 +43,6 @@ yarn-error.*
 
 # Local EAS iOS build artifacts
 *.ipa
+
+# Cloudflare Wrangler local state
+.wrangler/
