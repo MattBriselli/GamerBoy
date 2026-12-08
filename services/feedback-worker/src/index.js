@@ -119,6 +119,15 @@ function utcDayBucket(now = new Date()) {
   return now.toISOString().slice(0, 10);
 }
 
+function utcIsoWeekBucket(now = new Date()) {
+  const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+  const dayNum = d.getUTCDay() || 7;
+  d.setUTCDate(d.getUTCDate() + 4 - dayNum);
+  const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
+  const wk = Math.ceil(((d.getTime() - yearStart.getTime()) / 864e5 + 1) / 7);
+  return `${d.getUTCFullYear()}-W${String(wk).padStart(2, '0')}`;
+}
+
 function utcHourBucket(now = new Date()) {
   const d = new Date(now);
   d.setUTCMinutes(0, 0, 0);
@@ -182,11 +191,48 @@ async function checkAndIncrementFeedbackRateLimit(request, env) {
   }
 }
 
-function buildAppTelemetryStmt(db, dayBucket, ev) {
+function buildAppTelemetryStmt(db, periods, ev, payloadIsOwner = false) {
   if (!ev || typeof ev !== 'object') return null;
+  const { day: dayBucket, week: weekBucket, month: monthBucket } = periods;
   const type = String(ev.type || '').trim();
   const appSlug = slugifyToken(ev.app || 'gb-solitaire', 32, 'gb-solitaire');
   const platform = normalizePlatform(ev.platform);
+
+  if (
+    type === 'dau_ping' ||
+    type === 'wau_ping' ||
+    type === 'mau_ping' ||
+    type === 'active_user'
+  ) {
+    if (platform !== 'ios' && platform !== 'android') return null;
+    const rawPeriod = String(ev.period || '').trim().toLowerCase();
+    const periodType =
+      type === 'active_user'
+        ? rawPeriod === 'week' || rawPeriod === 'month'
+          ? rawPeriod
+          : 'day'
+        : type === 'dau_ping'
+          ? 'day'
+          : type === 'wau_ping'
+            ? 'week'
+            : 'month';
+    const periodKey =
+      periodType === 'day'
+        ? dayBucket
+        : periodType === 'week'
+          ? weekBucket
+          : monthBucket;
+    const isOwner =
+      ev.isOwner === true || ev.isOwner === 1 || payloadIsOwner ? 1 : 0;
+    return db
+      .prepare(
+        `INSERT INTO active_user_pings (period_type, period_key, app_slug, platform, is_owner, count)
+         VALUES (?, ?, ?, ?, ?, 1)
+         ON CONFLICT(period_type, period_key, app_slug, platform, is_owner) DO UPDATE SET
+           count = active_user_pings.count + 1`
+      )
+      .bind(periodType, periodKey, appSlug, platform, isOwner);
+  }
 
   if (type === 'review_prompt') {
     const action = String(ev.action || '').trim().toLowerCase();
@@ -341,41 +387,24 @@ async function handleAppTelemetry(request, env) {
     return jsonResponse({ ok: true, recorded: 0 }, 202);
   }
 
-  const dayBucket = utcDayBucket();
+  const now = new Date();
+  const dayBucket = utcDayBucket(now);
+  const periods = {
+    day: dayBucket,
+    week: utcIsoWeekBucket(now),
+    month: dayBucket.slice(0, 7),
+  };
+  const payloadIsOwner = payload?.isOwner === true || payload?.isOwner === 1;
   const stmts = [];
   for (const ev of list) {
-    const stmt = buildAppTelemetryStmt(env.DB, dayBucket, ev);
+    const stmt = buildAppTelemetryStmt(env.DB, periods, ev, payloadIsOwner);
     if (stmt) stmts.push(stmt);
   }
 
   if (stmts.length === 0) {
     return jsonResponse({ ok: false, error: 'No valid telemetry events' }, 400);
   }
-  const recordedCount = stmts.length;
-  try {
-    const seenUserKeys = new Set();
-    const monthSalt = dayBucket.slice(0, 7);
-    const clientHint = String(payload?.anonId || payload?.installId || '').trim();
-    const ip = request.headers.get('cf-connecting-ip') || '0.0.0.0';
-    const ua = request.headers.get('user-agent') || '';
-    const anonHash = (
-      await sha256Hex(`gb-u-v1:${monthSalt}:${clientHint || `${ip}|${ua}`}`)
-    ).slice(0, 24);
-    for (const ev of list) {
-      if (!ev || typeof ev !== 'object') continue;
-      const appSlug = slugifyToken(ev.app || 'gb-solitaire', 32, 'gb-solitaire');
-      const p = normalizePlatform(ev.platform);
-      if (p !== 'ios' && p !== 'android') continue;
-      const k = `${appSlug}:${p}`;
-      if (seenUserKeys.has(k)) continue;
-      seenUserKeys.add(k);
-      stmts.push(
-        env.DB.prepare(
-          `INSERT OR IGNORE INTO active_users_daily (day_bucket, app_slug, platform, anon_hash) VALUES (?, ?, ?, ?)`
-        ).bind(dayBucket, appSlug, p, anonHash)
-      );
-    }
-  } catch {}
+
   try {
     if (stmts.length === 1) {
       await stmts[0].run();
@@ -386,7 +415,7 @@ async function handleAppTelemetry(request, env) {
     console.error(JSON.stringify({ event: 'app_telemetry_failed', error: String(err) }));
   }
 
-  return jsonResponse({ ok: true, recorded: recordedCount }, 202);
+  return jsonResponse({ ok: true, recorded: stmts.length }, 202);
 }
 
 export default {
