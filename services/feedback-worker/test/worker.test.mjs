@@ -113,7 +113,7 @@ test('app telemetry supports batching across review prompt, game loop, settings,
   assert.equal(res.status, 202);
   const body = await res.json();
   assert.equal(body.recorded, 7);
-  assert.equal(db.calls.length, 7);
+  assert.equal(db.calls.length, 8);
   assert.match(db.calls[0].sql, /review_prompt_daily/);
   assert.match(db.calls[1].sql, /game_loop_daily/);
   assert.match(db.calls[2].sql, /settings_toggles_daily/);
@@ -125,6 +125,10 @@ test('app telemetry supports batching across review prompt, game loop, settings,
   assert.match(db.calls[6].sql, /ad_events_daily/);
   assert.equal(db.calls[6].bound[3], 'game');
   assert.equal(db.calls[6].bound[4], 'banner_loaded');
+  assert.match(db.calls[7].sql, /INSERT OR IGNORE INTO active_users_daily/);
+  assert.equal(db.calls[7].bound[1], 'gb-solitaire');
+  assert.equal(db.calls[7].bound[2], 'ios');
+  assert.equal(db.calls[7].bound[3].length, 24);
 });
 
 test('feedback endpoint catches honeypot spam and enforces hourly rate limit', async () => {

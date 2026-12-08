@@ -351,7 +351,31 @@ async function handleAppTelemetry(request, env) {
   if (stmts.length === 0) {
     return jsonResponse({ ok: false, error: 'No valid telemetry events' }, 400);
   }
-
+  const recordedCount = stmts.length;
+  try {
+    const seenUserKeys = new Set();
+    const monthSalt = dayBucket.slice(0, 7);
+    const clientHint = String(payload?.anonId || payload?.installId || '').trim();
+    const ip = request.headers.get('cf-connecting-ip') || '0.0.0.0';
+    const ua = request.headers.get('user-agent') || '';
+    const anonHash = (
+      await sha256Hex(`gb-u-v1:${monthSalt}:${clientHint || `${ip}|${ua}`}`)
+    ).slice(0, 24);
+    for (const ev of list) {
+      if (!ev || typeof ev !== 'object') continue;
+      const appSlug = slugifyToken(ev.app || 'gb-solitaire', 32, 'gb-solitaire');
+      const p = normalizePlatform(ev.platform);
+      if (p !== 'ios' && p !== 'android') continue;
+      const k = `${appSlug}:${p}`;
+      if (seenUserKeys.has(k)) continue;
+      seenUserKeys.add(k);
+      stmts.push(
+        env.DB.prepare(
+          `INSERT OR IGNORE INTO active_users_daily (day_bucket, app_slug, platform, anon_hash) VALUES (?, ?, ?, ?)`
+        ).bind(dayBucket, appSlug, p, anonHash)
+      );
+    }
+  } catch {}
   try {
     if (stmts.length === 1) {
       await stmts[0].run();
@@ -362,7 +386,7 @@ async function handleAppTelemetry(request, env) {
     console.error(JSON.stringify({ event: 'app_telemetry_failed', error: String(err) }));
   }
 
-  return jsonResponse({ ok: true, recorded: stmts.length }, 202);
+  return jsonResponse({ ok: true, recorded: recordedCount }, 202);
 }
 
 export default {
