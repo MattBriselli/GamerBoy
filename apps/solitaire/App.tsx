@@ -1,17 +1,20 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Alert, AppState, Linking, StyleSheet, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import {
   ChampionBadgeId,
   FeedbackModal,
   type GamerBoyTelemetryEvent,
+  isOwnerDevice,
   loadOrCreatePlayerIdentity,
   PlayerIdentity,
   randomSeed,
   rerollPlayerHandle,
   resolveTheme,
+  sendGamerBoyActiveUserPings,
   sendGamerBoyTelemetry,
+  setOwnerDevice,
   submitLeaderboardScore,
   syncPlayerHandle,
   THEMES,
@@ -65,6 +68,7 @@ export default function App() {
   const [leaderboardModalVisible, setLeaderboardModalVisible] = useState(false);
   const [feedbackModalVisible, setFeedbackModalVisible] = useState(false);
   const [reviewPromptVisible, setReviewPromptVisible] = useState(false);
+  const [ownerDevice, setOwnerDeviceState] = useState(false);
   const [newlyUnlockedBadges, setNewlyUnlockedBadges] = useState<AchievementDef[]>([]);
   const settingsRef = useRef<UserSettings>(DEFAULT_SETTINGS);
   const statsRef = useRef<PlayerStats>(DEFAULT_STATS);
@@ -112,6 +116,61 @@ export default function App() {
       saveStats(next);
       return next;
     });
+  }, []);
+
+  const handleToggleOwnerDevice = useCallback((enabled: boolean) => {
+    setOwnerDeviceState(enabled);
+    void setOwnerDevice(enabled);
+  }, []);
+
+  // Zero-ID active user pings (startup + foreground) & gamerboy://owner deep link
+  useEffect(() => {
+    let active = true;
+
+    const handleOwnerDeepLink = async (url: string | null | undefined) => {
+      if (!url || !url.includes('://owner')) return;
+      const enabled = !url.includes('off=1') && !url.includes('enabled=0');
+      await setOwnerDevice(enabled);
+      if (active) {
+        setOwnerDeviceState(enabled);
+        Alert.alert(
+          enabled ? 'Owner Device Enabled' : 'Owner Device Disabled',
+          enabled
+            ? 'This phone is now tagged as an Owner Device and excluded from public user counts.'
+            : 'Owner Device flag removed.'
+        );
+      }
+    };
+
+    void (async () => {
+      try {
+        const initialUrl = await Linking.getInitialURL();
+        if (initialUrl) {
+          await handleOwnerDeepLink(initialUrl);
+        }
+      } catch {
+        // Ignore linking errors
+      }
+      const owner = await isOwnerDevice();
+      if (active) setOwnerDeviceState(owner);
+      void sendGamerBoyActiveUserPings('gb-solitaire');
+    })();
+
+    const linkSub = Linking.addEventListener('url', ({ url }) => {
+      void handleOwnerDeepLink(url);
+    });
+
+    const appStateSub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') {
+        void sendGamerBoyActiveUserPings('gb-solitaire');
+      }
+    });
+
+    return () => {
+      active = false;
+      linkSub.remove();
+      appStateSub.remove();
+    };
   }, []);
 
   // Hydrate persisted state on cold boot
@@ -497,6 +556,8 @@ export default function App() {
         onToggleDailyReminder={handleToggleDailyReminder}
         onUpdateSettings={updateSettings}
         onResetStats={handleResetStats}
+        isOwnerDevice={ownerDevice}
+        onToggleOwnerDevice={handleToggleOwnerDevice}
       />
 
       <LeaderboardModal
