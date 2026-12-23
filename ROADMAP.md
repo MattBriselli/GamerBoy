@@ -2,37 +2,32 @@
 
 Living backlog. Agents: surface the open items here at the end of each GamerBoy session so nothing gets dropped.
 
-## 🚀 Launch: GamerBoy Solitaire (Android first — Ad-Free v1.0)
-- [x] Google Play Console account paid ($25, 2026-11-27 — logged in God Mode ledger)
+## 🍎 iOS Launch: GB Solitaire (Primary — Submitted, Waiting for Review!)
+- [x] Apple Developer Program ($107.79 total: $99.00 + $8.79 tax, Order W1635373831, 2026-12-04 — logged in God Mode ledger)
 - [x] Expo account + `eas init` (moved to `@eatbrandbite/gamerboy` after lockout from `matt-breezy`)
-- [x] Ad-free v1.0 stripped cleanly on `main` (AdMob code preserved on branch `feature/admob-monetization`)
-- [x] Feature graphic (`apps/solitaire/store/feature-graphic.png`)
-- [x] Phone screenshots (`apps/solitaire/store/screenshots/`)
-- [x] Ad-free production Android build (`.aab`) under `@eatbrandbite/gamerboy` (`ObWsB4roEH2KSf61jjHNQSNiYLNHP3rX5q57oO5NfXo.aab`)
-- [ ] Google identity verification approved (+ Android device verification in Play Console app)
-- [ ] Recruit 12 closed-test testers (Gmail addresses)
-- [ ] Create app in Play Console, fill listing / content rating / Data Safety (No data collected, No ads)
-- [ ] Upload `.aab` to Closed testing, invite testers → start 14-day clock
-- [ ] Apply for production access after 14 days
-- [ ] Decide feature graphic tagline ("Every deal winnable" vs. "Winnable deals on demand")
+- [x] iOS App Store screenshots (`apps/solitaire/store/screenshots/ios-iphone-medium/` 1206×2622, `ios-iphone/` 1320×2868 & `ios-ipad/` 2064×2752)
+- [x] iOS build + App Store Connect listing + submission (App ID `6843199668`, submitted 2026-12-23)
+- [ ] Apple App Review approval → live at `https://apps.apple.com/app/id6843199668`
+- [ ] Mark Matt's iPhone as Owner Device (relaunch for OTA `0f00e76d` → Stats & Settings → tap version 7× → toggle on)
+- [ ] After App Store listing is live: link iOS app to App Store in AdMob
+
+## ⏸️ Android / Google Play (Parked for the Foreseeable Future)
+> **Decision (2026-12-23):** Staying iOS-first to avoid the 12-tester / 14-day personal Play Console gate. Revisit only if forming an LLC/Organization Play account (exempt from the tester gate) or if iOS traction warrants it.
+- [x] Google Play Console account paid ($25, 2026-11-27 — logged in God Mode ledger)
+- [x] Feature graphic (`apps/solitaire/store/feature-graphic.png`) + Android phone screenshots (`apps/solitaire/store/screenshots/`)
+- [x] Signed ad-free production Android build (`.aab`) preserved (`ObWsB4roEH2KSf61jjHNQSNiYLNHP3rX5q57oO5NfXo.aab`)
+- [ ] *(Parked)* Play Console verification, closed testing (12 testers / 14 days), and production access
 
 ## 💰 Monetization (AdMob — Banner-Only Live on `main`!)
 - [x] Create AdMob account (publisher `pub-9445578878788319`) — payments/tax profile still to confirm
-- [x] Android Solitaire app (`ca-app-pub-9445578878788319~1228453500`) + Banner (`…/8260444915`) live in `app.json` & `eas.json`
 - [x] iOS Solitaire app (`ca-app-pub-9445578878788319~1591533120`) + Banner (`…/2666821975`) live in `app.json` & `eas.json`
+- [x] Android Solitaire app (`ca-app-pub-9445578878788319~1228453500`) + Banner (`…/8260444915`) live in `app.json` & `eas.json`
 - [x] Publish `docs/app-ads.txt` with real pub ID & restore AdMob disclosures in `docs/privacy-policy.html`
 - [x] Gameplay-only banners (no Home/Daily/Settings ads), silent non-interrupting audio/PiP (`setAppMuted`, `setAppVolume(0)`, `setAudioSessionIsApplicationManaged`), and clean null collapse on offline/no-fill
+- [x] GDPR/UK consent message in AdMob Privacy & messaging + App Store Connect Privacy ("Contains Ads" / Advertising Data)
 - [ ] **On hold (banner-only for now):** enable interstitial + rewarded by adding env vars in `eas.json` — no code change needed
-  - Android: `…/7083415417` (interstitial), `…/4704664089` (rewarded)
   - iOS: create interstitial/rewarded units in AdMob if/when desired
-- [ ] After App Store / Play Store listings are live: link apps to stores in AdMob
-- [x] GDPR/UK consent message in AdMob Privacy & messaging + update App Store Connect Privacy ("Contains Ads" / Advertising Data) before submitting ad-enabled build to App Store Review
-
-## 🍎 iOS (Submitted — Waiting for Review!)
-- [x] Apple Developer Program ($107.79 total: $99.00 + $8.79 tax, Order W1635373831, 2026-12-04 — logged in God Mode ledger)
-- [x] iOS App Store screenshots (`apps/solitaire/store/screenshots/ios-iphone-medium/` 1206×2622, `ios-iphone/` 1320×2868 & `ios-ipad/` 2064×2752)
-- [x] iOS build + App Store Connect listing + submission (App ID `6843199668`, submitted 2026-12-04)
-- [ ] Apple App Review approval → live at `https://apps.apple.com/app/id6843199668`
+  - Android *(parked)*: `…/7083415417` (interstitial), `…/4704664089` (rewarded)
 
 ## ✨ Solitaire features
 - [x] Achievements / win-streak badges (10 badges + victory unlock pills + Stats gallery)
@@ -56,6 +51,7 @@ Living backlog. Agents: surface the open items here at the end of each GamerBoy 
 ## 🔧 Shared platform
 - [x] Default TestFlight ship script (`npm run testflight` → `eas build -p ios --profile production --auto-submit`)
 - [x] `expo-updates` / `eas update` configured (`npm run ota` for instant OTA JS/UI patches)
+- [x] Zero-ID Active User Pings (`dau_ping`/`wau_ping`/`mau_ping`) + Owner Device toggle (`@gamerboy/core` + `gamerboy-feedback` D1 `active_user_pings` → God Mode)
 - [x] **Global Daily & Weekly Leaderboards + Top-X Badges** (`gamerboy-leaderboards` Worker + D1, shared across all GamerBoy games via `@gamerboy/core`):
   - Generated Studio Handles (`Adjective + Noun + ##`, e.g. `VelvetAce42`) with 1-tap Reroll — zero login, zero UGC moderation risk
   - Daily & Weekly Top 50 boards + permanent Top-X Champion badges (Daily #1 / Top 10 / Top 50, Weekly #1 / Top 10)
