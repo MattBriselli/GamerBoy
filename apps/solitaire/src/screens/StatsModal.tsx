@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React from 'react';
 import {
   Alert,
   Modal,
@@ -40,8 +40,6 @@ export interface StatsModalProps {
   onToggleDailyReminder: (enabled: boolean) => void;
   onUpdateSettings: (partial: Partial<UserSettings>) => void;
   onResetStats: () => void;
-  isOwnerDevice?: boolean;
-  onToggleOwnerDevice?: (enabled: boolean) => void;
 }
 
 export function StatsModal({
@@ -57,10 +55,7 @@ export function StatsModal({
   onToggleDailyReminder,
   onUpdateSettings,
   onResetStats,
-  isOwnerDevice = false,
-  onToggleOwnerDevice,
 }: StatsModalProps) {
-  const [ownerRevealTaps, setOwnerRevealTaps] = useState(0);
   const winRate =
     stats.gamesStarted > 0
       ? `${Math.round((stats.gamesWon / stats.gamesStarted) * 100)}%`
@@ -847,53 +842,11 @@ export function StatsModal({
               </Pressable>
             )}
 
-            {/* Owner Analytics Toggle (revealed after 7 taps on version or if already enabled) */}
-            {onToggleOwnerDevice &&
-              (__DEV__ || ownerRevealTaps >= 7 || isOwnerDevice) && (
-                <View
-                  style={[
-                    styles.settingsCard,
-                    {
-                      backgroundColor: theme.surface,
-                      borderColor: theme.surfaceBorder,
-                      marginTop: 18,
-                    },
-                  ]}
-                >
-                  <View style={styles.settingRow}>
-                    <View style={{ flex: 1 }}>
-                      <Text
-                        style={[
-                          styles.settingTitle,
-                          { color: theme.textPrimary },
-                        ]}
-                      >
-                        Owner Device (Exclude My Analytics)
-                      </Text>
-                      <Text
-                        style={[styles.settingSub, { color: theme.textMuted }]}
-                      >
-                        Tags active-user pings from this phone as Owner so your
-                        own sessions stay separate in God Mode.
-                      </Text>
-                    </View>
-                    <Switch
-                      value={isOwnerDevice}
-                      onValueChange={onToggleOwnerDevice}
-                      trackColor={{ false: '#64748B', true: theme.accent }}
-                    />
-                  </View>
-                </View>
-              )}
-
-            <Pressable
-              onPress={() => setOwnerRevealTaps((c) => c + 1)}
-              style={styles.versionFooter}
-            >
+            <View style={styles.versionFooter}>
               <Text style={[styles.versionText, { color: theme.textMuted }]}>
-                GB Solitaire v1.0.0{isOwnerDevice ? ' • Owner' : ''}
+                GB Solitaire v1.0.0
               </Text>
-            </Pressable>
+            </View>
           </ScrollView>
         </SafeAreaView>
       </View>

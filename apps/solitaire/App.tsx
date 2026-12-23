@@ -6,7 +6,6 @@ import {
   ChampionBadgeId,
   FeedbackModal,
   type GamerBoyTelemetryEvent,
-  isOwnerDevice,
   loadOrCreatePlayerIdentity,
   PlayerIdentity,
   randomSeed,
@@ -68,7 +67,6 @@ export default function App() {
   const [leaderboardModalVisible, setLeaderboardModalVisible] = useState(false);
   const [feedbackModalVisible, setFeedbackModalVisible] = useState(false);
   const [reviewPromptVisible, setReviewPromptVisible] = useState(false);
-  const [ownerDevice, setOwnerDeviceState] = useState(false);
   const [newlyUnlockedBadges, setNewlyUnlockedBadges] = useState<AchievementDef[]>([]);
   const settingsRef = useRef<UserSettings>(DEFAULT_SETTINGS);
   const statsRef = useRef<PlayerStats>(DEFAULT_STATS);
@@ -118,11 +116,6 @@ export default function App() {
     });
   }, []);
 
-  const handleToggleOwnerDevice = useCallback((enabled: boolean) => {
-    setOwnerDeviceState(enabled);
-    void setOwnerDevice(enabled);
-  }, []);
-
   // Zero-ID active user pings (startup + foreground) & gamerboy://owner deep link
   useEffect(() => {
     let active = true;
@@ -132,7 +125,6 @@ export default function App() {
       const enabled = !url.includes('off=1') && !url.includes('enabled=0');
       await setOwnerDevice(enabled);
       if (active) {
-        setOwnerDeviceState(enabled);
         Alert.alert(
           enabled ? 'Owner Device Enabled' : 'Owner Device Disabled',
           enabled
@@ -151,8 +143,6 @@ export default function App() {
       } catch {
         // Ignore linking errors
       }
-      const owner = await isOwnerDevice();
-      if (active) setOwnerDeviceState(owner);
       void sendGamerBoyActiveUserPings('gb-solitaire');
     })();
 
@@ -556,8 +546,6 @@ export default function App() {
         onToggleDailyReminder={handleToggleDailyReminder}
         onUpdateSettings={updateSettings}
         onResetStats={handleResetStats}
-        isOwnerDevice={ownerDevice}
-        onToggleOwnerDevice={handleToggleOwnerDevice}
       />
 
       <LeaderboardModal
