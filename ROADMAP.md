@@ -8,7 +8,7 @@ Living backlog. Agents: surface the open items here at the end of each GamerBoy 
 - [x] iOS App Store screenshots (`apps/solitaire/store/screenshots/ios-iphone-medium/` 1206×2622, `ios-iphone/` 1320×2868 & `ios-ipad/` 2064×2752)
 - [x] iOS build + App Store Connect listing + submission (App ID `6843199668`, submitted 2026-12-23)
 - [ ] Apple App Review approval → live at `https://apps.apple.com/app/id6843199668`
-- [ ] Mark Matt's iPhone as Owner Device (relaunch for OTA `0f00e76d` → Stats & Settings → tap version 7× → toggle on)
+- [x] Mark Matt's iPhone as Owner Device (relaunch for OTA `0f00e76d` → Stats & Settings → tap version 7× → toggle on)
 - [ ] After App Store listing is live: link iOS app to App Store in AdMob
 
 ## ⏸️ Android / Google Play (Parked for the Foreseeable Future)
