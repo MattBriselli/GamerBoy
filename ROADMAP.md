@@ -10,14 +10,15 @@ Living backlog. Agents: surface the open items here at the end of each GamerBoy 
 - [x] Apple App Review approval → **LIVE** at `https://apps.apple.com/us/app/gamerboy-solitaire/id6843199668` (released `2026-12-23T09:26:24Z`)
 - [x] Mark Matt's iPhone as Owner Device (and removed visible toggle from Settings; invisible `gamerboy://owner` link preserved)
 - [ ] **NEXT ACTION #1 — Link iOS App in AdMob (starts serving live banners, no code change needed):**
-  1. Open `https://apps.admob.com/` → **Apps** → **GB Solitaire (iOS)** (`ca-app-pub-9445578878788319~1591533120`)
-  2. **App settings** → **App store details** → click **Add** → search `6843199668` → select **GamerBoy Solitaire** → **Add** → **Save**
-  3. Confirm **Payments** (payout + tax info) so Google can approve serving (App Readiness takes 1–3 days; `https://mattbriselli.github.io/app-ads.txt` is already live)
+  1. App Store URL (`https://apps.apple.com/us/app/gamerboy-solitaire/id6843199668`) is linked in AdMob (`ca-app-pub-9445578878788319~1591533120`, banner `…/2666821975`)
+  2. Retry **Check for updates** on AdMob → **Apps** → **View all apps** → **app-ads.txt** (if `mattbriselli.github.io/app-ads.txt` still fails after 24h, `1.0.1` switches App Store Marketing URL to `https://mattbriselli.com` where `https://mattbriselli.com/app-ads.txt` is already live)
+  3. Confirm **Payments** (payout + tax info) so Google can approve serving (App Readiness takes 1–3 days)
 - [ ] **NEXT ACTION #2 — Ship `1.0.1` native build (`npm run testflight`, free local Xcode build):**
   1. Remove the two **"zero ads"** mentions from the live App Store Connect **Description** (replace with *"non-intrusive, muted banners — zero pop-ups or interruptions"*)
-  2. Bake in the 48 Google `skAdNetworkItems` (already in `apps/solitaire/app.json`, boosts iOS AdMob eCPM/fill) + `gamerboy://` URL scheme
-  3. Update App Store Connect **App Privacy** to add anonymous leaderboard `User ID` (App Functionality, Not Linked) + `Gameplay Content`
-  4. Verify live AdMob banners on a real Store install
+  2. Switch App Store Connect **Marketing URL** to `https://mattbriselli.com` (backed by `https://mattbriselli.com/app-ads.txt` on your apex domain — zero `github.io` crawler quirk, covers all future GamerBoy apps)
+  3. Bake in the 48 Google `skAdNetworkItems` (already in `apps/solitaire/app.json`, boosts iOS AdMob eCPM/fill) + `gamerboy://` URL scheme
+  4. Update App Store Connect **App Privacy** to add anonymous leaderboard `User ID` (App Functionality, Not Linked) + `Gameplay Content`
+  5. Verify live AdMob banners on a real Store install
 - [ ] **NEXT ACTION #3 — Refresh `mattbriselli.com` & launch posts:** confirm live App Store badge/copy on `mattbriselli.com` (`index.html`, `neomatt.html`, `llms.txt`, `resume.json`) and post launch announcements (`r/iosgaming`, `r/solitaire`, `r/SideProject`, Show HN)
 
 ## ⏸️ Android / Google Play (Parked for the Foreseeable Future)
