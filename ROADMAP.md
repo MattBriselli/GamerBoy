@@ -2,14 +2,23 @@
 
 Living backlog. Agents: surface the open items here at the end of each GamerBoy session so nothing gets dropped.
 
-## 🍎 iOS Launch: GB Solitaire (Primary — Submitted, Waiting for Review!)
+## 🍎 iOS Launch: GB Solitaire (Primary — LIVE on the App Store! 🎉)
 - [x] Apple Developer Program ($107.79 total: $99.00 + $8.79 tax, Order W1635373831, 2026-12-04 — logged in God Mode ledger)
 - [x] Expo account + `eas init` (moved to `@eatbrandbite/gamerboy` after lockout from `matt-breezy`)
 - [x] iOS App Store screenshots (`apps/solitaire/store/screenshots/ios-iphone-medium/` 1206×2622, `ios-iphone/` 1320×2868 & `ios-ipad/` 2064×2752)
 - [x] iOS build + App Store Connect listing + submission (App ID `6843199668`, submitted 2026-12-23)
-- [ ] Apple App Review approval → live at `https://apps.apple.com/app/id6843199668`
-- [x] Mark Matt's iPhone as Owner Device (relaunch for OTA `0f00e76d` → Stats & Settings → tap version 7× → toggle on)
-- [ ] After App Store listing is live: link iOS app to App Store in AdMob
+- [x] Apple App Review approval → **LIVE** at `https://apps.apple.com/us/app/gamerboy-solitaire/id6843199668` (released `2026-12-23T09:26:24Z`)
+- [x] Mark Matt's iPhone as Owner Device (and removed visible toggle from Settings; invisible `gamerboy://owner` link preserved)
+- [ ] **NEXT ACTION #1 — Link iOS App in AdMob (starts serving live banners, no code change needed):**
+  1. Open `https://apps.admob.com/` → **Apps** → **GB Solitaire (iOS)** (`ca-app-pub-9445578878788319~1591533120`)
+  2. **App settings** → **App store details** → click **Add** → search `6843199668` → select **GamerBoy Solitaire** → **Add** → **Save**
+  3. Confirm **Payments** (payout + tax info) so Google can approve serving (App Readiness takes 1–3 days; `https://mattbriselli.github.io/app-ads.txt` is already live)
+- [ ] **NEXT ACTION #2 — Ship `1.0.1` native build (`npm run testflight`, free local Xcode build):**
+  1. Remove the two **"zero ads"** mentions from the live App Store Connect **Description** (replace with *"non-intrusive, muted banners — zero pop-ups or interruptions"*)
+  2. Bake in the 48 Google `skAdNetworkItems` (already in `apps/solitaire/app.json`, boosts iOS AdMob eCPM/fill) + `gamerboy://` URL scheme
+  3. Update App Store Connect **App Privacy** to add anonymous leaderboard `User ID` (App Functionality, Not Linked) + `Gameplay Content`
+  4. Verify live AdMob banners on a real Store install
+- [ ] **NEXT ACTION #3 — Refresh `mattbriselli.com` & launch posts:** confirm live App Store badge/copy on `mattbriselli.com` (`index.html`, `neomatt.html`, `llms.txt`, `resume.json`) and post launch announcements (`r/iosgaming`, `r/solitaire`, `r/SideProject`, Show HN)
 
 ## ⏸️ Android / Google Play (Parked for the Foreseeable Future)
 > **Decision (2026-12-23):** Staying iOS-first to avoid the 12-tester / 14-day personal Play Console gate. Revisit only if forming an LLC/Organization Play account (exempt from the tester gate) or if iOS traction warrants it.
@@ -44,9 +53,9 @@ Living backlog. Agents: surface the open items here at the end of each GamerBoy 
 - [ ] Same-Seed Race multiplayer (on hold — needs `@gamerboy/multiplayer` transport)
 
 ## 🃏 Studio Cadence: 1 App / Week (reusing shared packages, `GB <Game>` display names)
-- [x] **Week 1:** `GB Solitaire` (`apps/solitaire`) — submitted to iOS App Store, TestFlight default enabled
-- [ ] **Week 2 (Sunday):** Game #2 (TBD — pick something exciting!) + turn on cross-app promotion shelf
-- [ ] **Week 3+:** Additional `GB <Game>` classics + expand cross-app promotion shelf
+- [x] **Week 1:** `GB Solitaire` (`apps/solitaire`) — LIVE on iOS App Store (`id6843199668`)
+- [ ] **Next — Game #2 (Truly Original & Unique!):** Brainstorm & design a genuinely original mobile game concept (not just another classic clone) that still leverages `@gamerboy/core` (leaderboards, daily seeds, feedback, telemetry), `@gamerboy/monetization`, GA4 (`G-Y4EW7FHCSJ`), and turns on `CrossPromoShelf`
+- [ ] **Week 3+:** Additional `GB <Game>` originals & classics + expand cross-app promotion shelf
 
 ## 🔧 Shared platform
 - [x] Default TestFlight ship script (`npm run testflight` → `eas build -p ios --profile production --auto-submit`)
@@ -62,4 +71,4 @@ Living backlog. Agents: surface the open items here at the end of each GamerBoy 
 - [x] Showcase GamerBoy on the Personal Website (`index.html`, `llms.txt`, `resume.json`) with App Store link
 - [x] Dedicated GamerBoy landing page (`docs/index.html` with Apple Smart App Banner, App Store CTA & live feedback form)
 - [ ] Launch distribution once approved (Reddit `r/iosgaming` / `r/SideProject`, Show HN, ASO keyword tuning)
-- [ ] Apple Search Ads (later — test free \$100 Apple credit on exact-match `"solitaire no ads"` / `"ad free solitaire"`)
+- [ ] Apple Search Ads (later — test free \$100 Apple credit on exact-match `"clean solitaire"` / `"solitaire no popups"` / `"classic klondike solitaire"`)
