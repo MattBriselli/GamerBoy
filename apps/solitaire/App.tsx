@@ -1,10 +1,19 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, AppState, Linking, StyleSheet, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Alert,
+  AppState,
+  Linking,
+  Platform,
+  StyleSheet,
+  View,
+} from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import {
   ChampionBadgeId,
   FeedbackModal,
+  formatLocalDate,
   type GamerBoyTelemetryEvent,
   loadOrCreatePlayerIdentity,
   PlayerIdentity,
@@ -14,12 +23,15 @@ import {
   sendGamerBoyActiveUserPings,
   sendGamerBoyTelemetry,
   setOwnerDevice,
+  setTelemetryAppVersion,
   submitLeaderboardScore,
   syncPlayerHandle,
   THEMES,
   ThemeId,
+  trackFeatureEvent,
   trackReviewPrompt,
 } from '@gamerboy/core';
+import { version as APP_VERSION } from './package.json';
 import {
   AchievementDef,
   evaluateAchievements,
@@ -47,6 +59,7 @@ import {
 import { ReviewPromptModal } from './src/components/ReviewPromptModal';
 import {
   configureDailyReminderHandler,
+  hasDailyReminderPermission,
   syncDailyReminder,
 } from './src/utils/dailyReminder';
 import {
@@ -55,10 +68,49 @@ import {
 } from './src/utils/storeReview';
 
 type ActiveRoute = 'home' | 'game' | 'daily';
+type PendingModal = 'feedback' | 'leaderboard' | null;
+
+const RESOLVED_APP_VERSION = APP_VERSION || '1.0.0';
+setTelemetryAppVersion(RESOLVED_APP_VERSION);
+
+// Lightweight global JS error counter (reports error name only — zero PII/stack traces)
+const globalAny = globalThis as unknown as {
+  ErrorUtils?: {
+    getGlobalHandler?: () => ((err: unknown, isFatal?: boolean) => void) | undefined;
+    setGlobalHandler?: (fn: (err: unknown, isFatal?: boolean) => void) => void;
+  };
+  __gbErrorHandlerInstalled?: boolean;
+};
+if (
+  !__DEV__ &&
+  !globalAny.__gbErrorHandlerInstalled &&
+  globalAny.ErrorUtils?.setGlobalHandler
+) {
+  globalAny.__gbErrorHandlerInstalled = true;
+  const prevHandler = globalAny.ErrorUtils.getGlobalHandler?.();
+  globalAny.ErrorUtils.setGlobalHandler((err: unknown, isFatal?: boolean) => {
+    try {
+      const name =
+        err && typeof err === 'object' && 'name' in err
+          ? String((err as { name?: unknown }).name || 'error')
+          : 'error';
+      trackFeatureEvent(
+        'gb-solitaire',
+        'js_error',
+        `${isFatal ? 'fatal' : 'nonfatal'}-${name}`.slice(0, 48),
+        RESOLVED_APP_VERSION
+      );
+    } catch {
+      // Never interfere with default handler
+    }
+    prevHandler?.(err, isFatal);
+  });
+}
 
 export default function App() {
   const [hydrated, setHydrated] = useState(false);
   const [route, setRoute] = useState<ActiveRoute>('home');
+  const [todayStr, setTodayStr] = useState(() => formatLocalDate());
   const [settings, setSettings] = useState<UserSettings>(DEFAULT_SETTINGS);
   const [stats, setStats] = useState<PlayerStats>(DEFAULT_STATS);
   const [activeGame, setActiveGame] = useState<GameState | null>(null);
@@ -68,55 +120,132 @@ export default function App() {
   const [feedbackModalVisible, setFeedbackModalVisible] = useState(false);
   const [reviewPromptVisible, setReviewPromptVisible] = useState(false);
   const [newlyUnlockedBadges, setNewlyUnlockedBadges] = useState<AchievementDef[]>([]);
+  const [lastWinWasHighScore, setLastWinWasHighScore] = useState(false);
+
   const settingsRef = useRef<UserSettings>(DEFAULT_SETTINGS);
   const statsRef = useRef<PlayerStats>(DEFAULT_STATS);
   const identityRef = useRef<PlayerIdentity | null>(null);
+  const activeGameRef = useRef<GameState | null>(null);
+  const routeRef = useRef<ActiveRoute>('home');
+  const hydrationSucceededRef = useRef(false);
+  const statsEpochRef = useRef(0);
+  const reminderReqIdRef = useRef(0);
+  const pendingModalRef = useRef<PendingModal>(null);
+  const modalFallbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const reviewPromptTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const handleOpenFeedback = useCallback(() => {
+  useEffect(() => {
+    activeGameRef.current = activeGame;
+  }, [activeGame]);
+
+  useEffect(() => {
+    routeRef.current = route;
+  }, [route]);
+
+  const cancelReviewPromptTimer = useCallback(() => {
+    if (reviewPromptTimerRef.current) {
+      clearTimeout(reviewPromptTimerRef.current);
+      reviewPromptTimerRef.current = null;
+    }
+  }, []);
+
+  const clearModalFallbackTimer = useCallback(() => {
+    if (modalFallbackTimerRef.current) {
+      clearTimeout(modalFallbackTimerRef.current);
+      modalFallbackTimerRef.current = null;
+    }
+  }, []);
+
+  const flushPendingModal = useCallback(() => {
+    clearModalFallbackTimer();
+    const next = pendingModalRef.current;
+    if (!next) return;
+    pendingModalRef.current = null;
+    if (next === 'feedback') {
+      setFeedbackModalVisible(true);
+    } else if (next === 'leaderboard') {
+      trackFeatureEvent('gb-solitaire', 'leaderboard_open');
+      setLeaderboardModalVisible(true);
+    }
+  }, [clearModalFallbackTimer]);
+
+  const schedulePendingModal = useCallback(
+    (target: Exclude<PendingModal, null>) => {
+      cancelReviewPromptTimer();
+      pendingModalRef.current = target;
+      clearModalFallbackTimer();
+      // iOS calls onDismiss on the closing Modal cleanly; Android/Web use a safe fallback timer
+      if (Platform.OS !== 'ios') {
+        modalFallbackTimerRef.current = setTimeout(flushPendingModal, 420);
+      }
+    },
+    [cancelReviewPromptTimer, clearModalFallbackTimer, flushPendingModal]
+  );
+
+  useEffect(() => {
+    return () => {
+      cancelReviewPromptTimer();
+      clearModalFallbackTimer();
+    };
+  }, [cancelReviewPromptTimer, clearModalFallbackTimer]);
+
+  // Synchronous stats mutation helper (avoids React 19 state-updater side effects & stale refs)
+  const commitStats = useCallback(
+    (compute: (prev: PlayerStats) => PlayerStats | null) => {
+      const next = compute(statsRef.current);
+      if (!next) return;
+      statsRef.current = next;
+      setStats(next);
+      void saveStats(next);
+    },
+    []
+  );
+
+  const handleOpenFeedbackFromModal = useCallback(() => {
+    schedulePendingModal('feedback');
     setStatsModalVisible(false);
     setLeaderboardModalVisible(false);
     setReviewPromptVisible(false);
-    // Slight delay when transitioning from another modal so iOS doesn't drop presentation
-    setTimeout(() => setFeedbackModalVisible(true), 180);
-  }, []);
+  }, [schedulePendingModal]);
 
   const handleOpenLeaderboardFromStats = useCallback(() => {
+    schedulePendingModal('leaderboard');
     setStatsModalVisible(false);
-    setTimeout(() => setLeaderboardModalVisible(true), 180);
-  }, []);
+  }, [schedulePendingModal]);
 
-  const mergeChampionBadges = useCallback((incoming: ChampionBadgeId[]) => {
-    if (!incoming || incoming.length === 0) return;
-    setStats((prev) => {
-      const existing = prev.championBadges ?? [];
-      const merged = Array.from(new Set([...existing, ...incoming]));
-      if (merged.length === existing.length) return prev;
-      const next: PlayerStats = { ...prev, championBadges: merged };
-      statsRef.current = next;
-      saveStats(next);
-      return next;
-    });
-  }, []);
+  const mergeChampionBadges = useCallback(
+    (incoming: ChampionBadgeId[], expectedEpoch?: number) => {
+      if (!incoming || incoming.length === 0) return;
+      if (expectedEpoch !== undefined && expectedEpoch !== statsEpochRef.current) {
+        return;
+      }
+      commitStats((prev) => {
+        const existing = prev.championBadges ?? [];
+        const merged = Array.from(new Set([...existing, ...incoming]));
+        if (merged.length === existing.length) return null;
+        return { ...prev, championBadges: merged };
+      });
+    },
+    [commitStats]
+  );
 
   const handleRerollHandle = useCallback(async () => {
     const next = await rerollPlayerHandle(identityRef.current ?? undefined);
     identityRef.current = next;
     setIdentity(next);
-    void syncPlayerHandle(next.playerId, next.handle);
+    trackFeatureEvent('gb-solitaire', 'handle_reroll');
+    await syncPlayerHandle(next.playerId, next.handle);
   }, []);
 
   const markReviewPromptHandled = useCallback(() => {
     setReviewPromptVisible(false);
-    setStats((prev) => {
-      if (prev.reviewPromptHandled) return prev;
-      const next: PlayerStats = { ...prev, reviewPromptHandled: true };
-      statsRef.current = next;
-      saveStats(next);
-      return next;
+    commitStats((prev) => {
+      if (prev.reviewPromptHandled) return null;
+      return { ...prev, reviewPromptHandled: true };
     });
-  }, []);
+  }, [commitStats]);
 
-  // Zero-ID active user pings (startup + foreground) & gamerboy://owner deep link
+  // Zero-ID active user pings, midnight date refresh, immediate background flush & gamerboy://owner deep link
   useEffect(() => {
     let active = true;
 
@@ -152,7 +281,12 @@ export default function App() {
 
     const appStateSub = AppState.addEventListener('change', (nextState) => {
       if (nextState === 'active') {
+        const freshToday = formatLocalDate();
+        setTodayStr((prev) => (prev === freshToday ? prev : freshToday));
         void sendGamerBoyActiveUserPings('gb-solitaire');
+      } else if (hydrationSucceededRef.current) {
+        // Flush active game immediately before iOS suspends JS timers
+        void saveActiveGame(activeGameRef.current);
       }
     });
 
@@ -172,7 +306,17 @@ export default function App() {
       loadActiveGame(),
       loadOrCreatePlayerIdentity(),
     ])
-      .then(([loadedSettings, loadedStats, loadedGame, loadedIdentity]) => {
+      .then(async ([loadedSettings, loadedStats, loadedGame, loadedIdentity]) => {
+        // Reconcile Daily Reminder switch if user revoked OS notification permission
+        let reconciledSettings = loadedSettings;
+        if (loadedSettings.dailyReminderEnabled && Platform.OS !== 'web') {
+          const permitted = await hasDailyReminderPermission();
+          if (!permitted) {
+            reconciledSettings = { ...loadedSettings, dailyReminderEnabled: false };
+            void saveSettings(reconciledSettings);
+          }
+        }
+
         // Backfill achievements for returning players with existing stats
         const { unlockedIds } = evaluateAchievements(loadedStats);
         const reconciledStats: PlayerStats =
@@ -180,24 +324,30 @@ export default function App() {
             ? { ...loadedStats, unlockedAchievements: unlockedIds }
             : loadedStats;
         if (reconciledStats !== loadedStats) {
-          saveStats(reconciledStats);
+          void saveStats(reconciledStats);
         }
-        settingsRef.current = loadedSettings;
+
+        hydrationSucceededRef.current = true;
+        settingsRef.current = reconciledSettings;
         statsRef.current = reconciledStats;
         identityRef.current = loadedIdentity;
-        setSettings(loadedSettings);
+        activeGameRef.current = loadedGame;
+        setSettings(reconciledSettings);
         setStats(reconciledStats);
         setActiveGame(loadedGame);
         setIdentity(loadedIdentity);
       })
+      .catch(() => {
+        // Hydration failed — do not overwrite existing storage
+      })
       .finally(() => setHydrated(true));
   }, []);
 
-  // Persist active game whenever it changes (debounced 250ms)
+  // Persist active game whenever it changes (debounced 250ms, gated on successful hydration)
   useEffect(() => {
-    if (!hydrated) return;
+    if (!hydrated || !hydrationSucceededRef.current) return;
     const t = setTimeout(() => {
-      saveActiveGame(activeGame);
+      void saveActiveGame(activeGame);
     }, 250);
     return () => clearTimeout(t);
   }, [activeGame, hydrated]);
@@ -249,14 +399,16 @@ export default function App() {
       sendGamerBoyTelemetry(settingEvents);
     }
 
-    saveSettings(next);
+    void saveSettings(next);
     setSettings(next);
   }, []);
 
   const handleToggleDailyReminder = useCallback(
     (enabled: boolean) => {
+      const reqId = ++reminderReqIdRef.current;
       void (async () => {
         const result = await syncDailyReminder(enabled);
+        if (reqId !== reminderReqIdRef.current) return;
         if (enabled && result.permissionDenied) {
           Alert.alert(
             'Notifications Disabled',
@@ -271,36 +423,40 @@ export default function App() {
 
   const recordNewDealStarted = useCallback(
     (seedUsed?: number, resetStreak: boolean = false) => {
-      setStats((prev) => {
+      commitStats((prev) => {
         const recentSeeds = seedUsed
           ? [...prev.recentSeeds.filter((s) => s !== seedUsed), seedUsed].slice(-20)
           : prev.recentSeeds;
-        const next: PlayerStats = {
+        return {
           ...prev,
           gamesStarted: prev.gamesStarted + 1,
           currentStreak: resetStreak ? 0 : prev.currentStreak,
           recentSeeds,
         };
-        statsRef.current = next;
-        saveStats(next);
-        return next;
       });
     },
-    []
+    [commitStats]
   );
 
   const startDeal = useCallback(
-    (dealType: DealType, customSeed?: number, dailyDate?: string): GameState => {
+    (
+      dealType: DealType,
+      customSeed?: number,
+      dailyDate?: string,
+      drawModeOverride?: DrawMode
+    ): GameState => {
+      cancelReviewPromptTimer();
+      const prevGame = activeGameRef.current;
       const abandonedActiveGame = Boolean(
-        activeGame && !activeGame.isWon && activeGame.moves > 0
+        prevGame && !prevGame.isWon && prevGame.moves > 0
       );
-      const drawMode = settings.drawMode;
+      const drawMode = drawModeOverride ?? settingsRef.current.drawMode;
       let seed = customSeed;
       if (seed === undefined) {
         if (dealType === 'daily' && dailyDate) {
           seed = getDailyWinningSeed(dailyDate, drawMode);
         } else if (dealType === 'winning') {
-          seed = generateWinningSeed(drawMode, stats.recentSeeds);
+          seed = generateWinningSeed(drawMode, statsRef.current.recentSeeds);
         } else {
           seed = randomSeed();
         }
@@ -314,17 +470,19 @@ export default function App() {
       });
 
       setNewlyUnlockedBadges([]);
+      setLastWinWasHighScore(false);
+      activeGameRef.current = freshGame;
       setActiveGame(freshGame);
       recordNewDealStarted(seed, abandonedActiveGame);
 
       const loopEvents: GamerBoyTelemetryEvent[] = [];
-      if (abandonedActiveGame && activeGame) {
+      if (abandonedActiveGame && prevGame) {
         loopEvents.push({
           type: 'game_loop',
           app: 'gb-solitaire',
           event: 'abandoned',
-          drawMode: activeGame.drawMode === 3 ? 'draw3' : 'draw1',
-          dealType: activeGame.dealType,
+          drawMode: prevGame.drawMode === 3 ? 'draw3' : 'draw1',
+          dealType: prevGame.dealType,
         });
       }
       loopEvents.push({
@@ -342,107 +500,122 @@ export default function App() {
       setRoute('game');
       return freshGame;
     },
-    [activeGame, settings.drawMode, stats.recentSeeds, recordNewDealStarted]
+    [cancelReviewPromptTimer, recordNewDealStarted]
   );
 
   const handleUpdateGame = useCallback(
     (updater: (prev: GameState) => GameState) => {
-      setActiveGame((prev) => (prev ? updater(prev) : null));
+      setActiveGame((prev) => {
+        const next = prev ? updater(prev) : null;
+        activeGameRef.current = next;
+        return next;
+      });
     },
     []
   );
 
-  const handleGameWon = useCallback((finalGame: GameState) => {
-    const prev = statsRef.current;
-    const newStreak = prev.currentStreak + 1;
-    const completedDailyDates =
-      finalGame.dealType === 'daily' &&
-      finalGame.dailyDate &&
-      !prev.completedDailyDates.includes(finalGame.dailyDate)
-        ? [...prev.completedDailyDates, finalGame.dailyDate].sort()
-        : prev.completedDailyDates;
+  const handleGameWon = useCallback(
+    (finalGame: GameState) => {
+      // Immediately clear persisted active game so force-closing cannot double-count this win
+      void saveActiveGame(null);
 
-    const candidate: PlayerStats = {
-      ...prev,
-      gamesWon: prev.gamesWon + 1,
-      draw3Wins:
-        (prev.draw3Wins ?? 0) + (finalGame.drawMode === 3 ? 1 : 0),
-      currentStreak: newStreak,
-      bestStreak: Math.max(prev.bestStreak, newStreak),
-      highScore: Math.max(prev.highScore, finalGame.score),
-      bestTimeSeconds:
-        prev.bestTimeSeconds === null
-          ? finalGame.elapsedSeconds
-          : Math.min(prev.bestTimeSeconds, finalGame.elapsedSeconds),
-      fewestMoves:
-        prev.fewestMoves === null
-          ? finalGame.moves
-          : Math.min(prev.fewestMoves, finalGame.moves),
-      completedDailyDates,
-    };
+      const epochAtWin = statsEpochRef.current;
+      const prev = statsRef.current;
+      const beatHighScore = finalGame.score > prev.highScore && finalGame.score > 0;
+      setLastWinWasHighScore(beatHighScore);
 
-    const { unlockedIds, newlyUnlocked } = evaluateAchievements(
-      candidate,
-      finalGame
-    );
-    if (newlyUnlocked.length > 0) {
-      setNewlyUnlockedBadges(newlyUnlocked);
-    }
+      const newStreak = prev.currentStreak + 1;
+      const completedDailyDates =
+        finalGame.dealType === 'daily' &&
+        finalGame.dailyDate &&
+        !prev.completedDailyDates.includes(finalGame.dailyDate)
+          ? [...prev.completedDailyDates, finalGame.dailyDate].sort()
+          : prev.completedDailyDates;
 
-    const next: PlayerStats = {
-      ...candidate,
-      unlockedAchievements: unlockedIds,
-    };
-    statsRef.current = next;
-    setStats(next);
-    saveStats(next);
-    maybeRequestStoreReview(next.gamesWon);
+      const candidate: PlayerStats = {
+        ...prev,
+        gamesWon: prev.gamesWon + 1,
+        draw3Wins:
+          (prev.draw3Wins ?? 0) + (finalGame.drawMode === 3 ? 1 : 0),
+        currentStreak: newStreak,
+        bestStreak: Math.max(prev.bestStreak, newStreak),
+        highScore: Math.max(prev.highScore, finalGame.score),
+        bestTimeSeconds:
+          prev.bestTimeSeconds === null
+            ? finalGame.elapsedSeconds
+            : Math.min(prev.bestTimeSeconds, finalGame.elapsedSeconds),
+        fewestMoves:
+          prev.fewestMoves === null
+            ? finalGame.moves
+            : Math.min(prev.fewestMoves, finalGame.moves),
+        completedDailyDates,
+      };
 
-    const winEvents: GamerBoyTelemetryEvent[] = [
-      {
-        type: 'game_loop',
-        app: 'gb-solitaire',
-        event: 'won',
-        drawMode: finalGame.drawMode === 3 ? 'draw3' : 'draw1',
-        dealType: finalGame.dealType,
-      },
-      ...newlyUnlocked.map(
-        (badge): GamerBoyTelemetryEvent => ({
-          type: 'achievement',
+      const { unlockedIds, newlyUnlocked } = evaluateAchievements(
+        candidate,
+        finalGame
+      );
+      if (newlyUnlocked.length > 0) {
+        setNewlyUnlockedBadges(newlyUnlocked);
+      }
+
+      const next: PlayerStats = {
+        ...candidate,
+        unlockedAchievements: unlockedIds,
+      };
+      statsRef.current = next;
+      setStats(next);
+      void saveStats(next);
+
+      const winEvents: GamerBoyTelemetryEvent[] = [
+        {
+          type: 'game_loop',
           app: 'gb-solitaire',
-          achievementId: badge.id,
-        })
-      ),
-    ];
-    sendGamerBoyTelemetry(winEvents);
+          event: 'won',
+          drawMode: finalGame.drawMode === 3 ? 'draw3' : 'draw1',
+          dealType: finalGame.dealType,
+        },
+        ...newlyUnlocked.map(
+          (badge): GamerBoyTelemetryEvent => ({
+            type: 'achievement',
+            app: 'gb-solitaire',
+            achievementId: badge.id,
+          })
+        ),
+      ];
+      sendGamerBoyTelemetry(winEvents);
 
-    const activeIdentity = identityRef.current;
-    if (activeIdentity && finalGame.score > 0) {
-      void submitLeaderboardScore({
-        game: 'solitaire',
-        playerId: activeIdentity.playerId,
-        handle: activeIdentity.handle,
-        score: finalGame.score,
-        timeSeconds: Math.max(8, finalGame.elapsedSeconds),
-        moves: Math.max(52, finalGame.moves),
-        currentStreak: next.currentStreak,
-        bestStreak: next.bestStreak,
-        gamesStarted: next.gamesStarted,
-        gamesWon: next.gamesWon,
-        dayKey: finalGame.dailyDate,
-      }).then((res) => {
-        if (res?.badges?.length) {
-          mergeChampionBadges(res.badges);
-        }
-      });
-    }
-  }, [mergeChampionBadges]);
+      const activeIdentity = identityRef.current;
+      if (activeIdentity && finalGame.score > 0) {
+        // Omit client dayKey so server always files under current UTC day bucket
+        void submitLeaderboardScore({
+          game: 'solitaire',
+          playerId: activeIdentity.playerId,
+          handle: activeIdentity.handle,
+          score: finalGame.score,
+          timeSeconds: Math.max(8, finalGame.elapsedSeconds),
+          moves: Math.max(52, finalGame.moves),
+          currentStreak: next.currentStreak,
+          bestStreak: next.bestStreak,
+          gamesStarted: next.gamesStarted,
+          gamesWon: next.gamesWon,
+        }).then((res) => {
+          if (res?.badges?.length) {
+            mergeChampionBadges(res.badges, epochAtWin);
+          }
+        });
+      }
+    },
+    [mergeChampionBadges]
+  );
 
   const handleResetStats = useCallback(() => {
+    statsEpochRef.current += 1;
     setNewlyUnlockedBadges([]);
+    setLastWinWasHighScore(false);
     statsRef.current = DEFAULT_STATS;
     setStats(DEFAULT_STATS);
-    saveStats(DEFAULT_STATS);
+    void saveStats(DEFAULT_STATS);
   }, []);
 
   if (!hydrated) {
@@ -467,15 +640,33 @@ export default function App() {
           theme={theme}
           settings={settings}
           stats={stats}
+          todayStr={todayStr}
           playerHandle={identity?.handle}
           savedGame={activeGame && !activeGame.isWon ? activeGame : null}
-          onResumeGame={() => setRoute('game')}
+          onResumeGame={() => {
+            cancelReviewPromptTimer();
+            setRoute('game');
+          }}
           onStartWinningDeal={() => startDeal('winning')}
           onStartStandardDeal={() => startDeal('standard')}
-          onOpenDailyChallenge={() => setRoute('daily')}
-          onOpenLeaderboard={() => setLeaderboardModalVisible(true)}
-          onOpenStats={() => setStatsModalVisible(true)}
-          onOpenFeedback={() => setFeedbackModalVisible(true)}
+          onOpenDailyChallenge={() => {
+            cancelReviewPromptTimer();
+            trackFeatureEvent('gb-solitaire', 'daily_open');
+            setRoute('daily');
+          }}
+          onOpenLeaderboard={() => {
+            cancelReviewPromptTimer();
+            trackFeatureEvent('gb-solitaire', 'leaderboard_open');
+            setLeaderboardModalVisible(true);
+          }}
+          onOpenStats={() => {
+            cancelReviewPromptTimer();
+            setStatsModalVisible(true);
+          }}
+          onOpenFeedback={() => {
+            cancelReviewPromptTimer();
+            setFeedbackModalVisible(true);
+          }}
           onChangeDrawMode={(drawMode: DrawMode) => updateSettings({ drawMode })}
           onChangeTheme={(themeId: ThemeId) => updateSettings({ themeId })}
         />
@@ -486,6 +677,7 @@ export default function App() {
           theme={theme}
           drawMode={settings.drawMode}
           stats={stats}
+          todayStr={todayStr}
           onBack={() => setRoute('home')}
           onPlayDailyDate={(dateStr: string) =>
             startDeal('daily', undefined, dateStr)
@@ -501,12 +693,13 @@ export default function App() {
           victoryCascadeEnabled={settings.victoryCascadeEnabled ?? true}
           showTimerAndScore={settings.showTimerAndScore ?? true}
           leftHanded={settings.leftHanded ?? false}
-          highScore={stats.highScore}
+          isNewHighScore={lastWinWasHighScore}
           newlyUnlockedBadges={newlyUnlockedBadges}
           isPaused={
             statsModalVisible ||
             leaderboardModalVisible ||
-            feedbackModalVisible
+            feedbackModalVisible ||
+            reviewPromptVisible
           }
           onUpdateGame={handleUpdateGame}
           onGameWon={handleGameWon}
@@ -514,19 +707,33 @@ export default function App() {
           onNewStandardDeal={() => startDeal('standard')}
           onPlayCustomSeed={(seed: number) => startDeal('standard', seed)}
           onReplayCurrentSeed={() =>
-            startDeal(activeGame.dealType, activeGame.seed, activeGame.dailyDate)
+            startDeal(
+              activeGame.dealType,
+              activeGame.seed,
+              activeGame.dailyDate,
+              activeGame.drawMode
+            )
           }
           onBackToMenu={() => {
             const justWon = Boolean(activeGame.isWon);
             if (justWon) {
+              activeGameRef.current = null;
               setActiveGame(null);
+              void saveActiveGame(null);
             }
             setRoute('home');
-            if (justWon && stats.gamesWon >= 3 && !stats.reviewPromptHandled) {
-              setTimeout(() => {
-                setReviewPromptVisible(true);
-                trackReviewPrompt('gb-solitaire', 'shown');
+            const currentStats = statsRef.current;
+            if (justWon && currentStats.gamesWon >= 3 && !currentStats.reviewPromptHandled) {
+              cancelReviewPromptTimer();
+              reviewPromptTimerRef.current = setTimeout(() => {
+                reviewPromptTimerRef.current = null;
+                if (routeRef.current === 'home') {
+                  setReviewPromptVisible(true);
+                  trackReviewPrompt('gb-solitaire', 'shown');
+                }
               }, 350);
+            } else if (justWon) {
+              maybeRequestStoreReview(currentStats.gamesWon);
             }
           }}
           onOpenStats={() => setStatsModalVisible(true)}
@@ -539,10 +746,12 @@ export default function App() {
         settings={settings}
         stats={stats}
         identity={identity}
+        appVersion={RESOLVED_APP_VERSION}
         onClose={() => setStatsModalVisible(false)}
+        onDismiss={flushPendingModal}
         onOpenLeaderboard={handleOpenLeaderboardFromStats}
         onRerollHandle={() => void handleRerollHandle()}
-        onOpenFeedback={handleOpenFeedback}
+        onOpenFeedback={handleOpenFeedbackFromModal}
         onToggleDailyReminder={handleToggleDailyReminder}
         onUpdateSettings={updateSettings}
         onResetStats={handleResetStats}
@@ -570,19 +779,20 @@ export default function App() {
         onSendFeedback={() => {
           trackReviewPrompt('gb-solitaire', 'tapped_feedback');
           markReviewPromptHandled();
-          handleOpenFeedback();
+          handleOpenFeedbackFromModal();
         }}
         onDismiss={() => {
           trackReviewPrompt('gb-solitaire', 'dismissed');
           markReviewPromptHandled();
         }}
+        onModalDismiss={flushPendingModal}
       />
 
       <FeedbackModal
         visible={feedbackModalVisible}
         theme={theme}
         appName="GB Solitaire"
-        appVersion="1.0.0"
+        appVersion={RESOLVED_APP_VERSION}
         extraContext={`Wins: ${stats.gamesWon} • Draw ${settings.drawMode}${activeGame ? ` • Seed #${activeGame.seed}` : ''}`}
         onClose={() => setFeedbackModalVisible(false)}
       />

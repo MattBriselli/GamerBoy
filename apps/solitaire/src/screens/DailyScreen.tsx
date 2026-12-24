@@ -16,6 +16,7 @@ export interface DailyScreenProps {
   theme: AppTheme;
   drawMode: DrawMode;
   stats: PlayerStats;
+  todayStr?: string;
   onBack: () => void;
   onPlayDailyDate: (dateStr: string) => void;
 }
@@ -40,14 +41,18 @@ export function DailyScreen({
   theme,
   drawMode,
   stats,
+  todayStr: todayStrProp,
   onBack,
   onPlayDailyDate,
 }: DailyScreenProps) {
-  const today = useMemo(() => new Date(), []);
-  const todayStr = useMemo(() => formatLocalDate(today), [today]);
+  const todayStr = todayStrProp ?? formatLocalDate();
+  const [todayYear, todayMonth] = useMemo(() => {
+    const parts = todayStr.split('-').map(Number);
+    return [parts[0] || new Date().getFullYear(), (parts[1] || 1) - 1];
+  }, [todayStr]);
 
-  const [viewYear, setViewYear] = useState(today.getFullYear());
-  const [viewMonth, setViewMonth] = useState(today.getMonth()); // 0..11
+  const [viewYear, setViewYear] = useState(todayYear);
+  const [viewMonth, setViewMonth] = useState(todayMonth); // 0..11
   const [selectedDate, setSelectedDate] = useState(todayStr);
 
   const completedSet = useMemo(
@@ -73,7 +78,14 @@ export function DailyScreen({
         isFuture: dateStr > todayStr,
       });
     }
-    return { cells, daysInMonth };
+    while (cells.length % 7 !== 0) {
+      cells.push(null);
+    }
+    const weeks: (typeof cells)[] = [];
+    for (let i = 0; i < cells.length; i += 7) {
+      weeks.push(cells.slice(i, i + 7));
+    }
+    return { weeks, daysInMonth };
   }, [viewYear, viewMonth, todayStr]);
 
   const monthPrefix = `${viewYear}-${String(viewMonth + 1).padStart(2, '0')}-`;
@@ -82,11 +94,13 @@ export function DailyScreen({
     [stats.completedDailyDates, monthPrefix]
   );
 
+  const canGoPrevMonth = viewYear > 2024 || (viewYear === 2024 && viewMonth > 0);
   const canGoNextMonth =
-    viewYear < today.getFullYear() ||
-    (viewYear === today.getFullYear() && viewMonth < today.getMonth());
+    viewYear < todayYear ||
+    (viewYear === todayYear && viewMonth < todayMonth);
 
   const handlePrevMonth = () => {
+    if (!canGoPrevMonth) return;
     if (viewMonth === 0) {
       setViewYear((y) => y - 1);
       setViewMonth(11);
@@ -185,7 +199,11 @@ export function DailyScreen({
           >
             {/* Month Switcher */}
             <View style={styles.monthNav}>
-              <Pressable onPress={handlePrevMonth} style={styles.monthArrow}>
+              <Pressable
+                onPress={handlePrevMonth}
+                disabled={!canGoPrevMonth}
+                style={[styles.monthArrow, !canGoPrevMonth && { opacity: 0.25 }]}
+              >
                 <Text style={[styles.monthArrowText, { color: theme.textPrimary }]}>
                   ‹
                 </Text>
@@ -216,55 +234,78 @@ export function DailyScreen({
               ))}
             </View>
 
-            {/* Days Grid */}
+            {/* Days Grid — explicit 7-column week rows prevent subpixel wrap on iPhones */}
             <View style={styles.daysGrid}>
-              {calendarCells.cells.map((cell, idx) => {
-                if (!cell) {
-                  return <View key={`empty-${idx}`} style={styles.dayCellWrapper} />;
-                }
-                const isSelected = cell.dateStr === selectedDate;
-                const isToday = cell.dateStr === todayStr;
-                const isDone = completedSet.has(cell.dateStr);
+              {calendarCells.weeks.map((week, weekIdx) => (
+                <View key={`week-${weekIdx}`} style={styles.calendarWeekRow}>
+                  {week.map((cell, idx) => {
+                    if (!cell) {
+                      return (
+                        <View
+                          key={`empty-${weekIdx}-${idx}`}
+                          style={styles.dayCellWrapper}
+                        />
+                      );
+                    }
+                    const isSelected = cell.dateStr === selectedDate;
+                    const isToday = cell.dateStr === todayStr;
+                    const isDone = completedSet.has(cell.dateStr);
 
-                return (
-                  <View key={cell.dateStr} style={styles.dayCellWrapper}>
-                    <Pressable
-                      disabled={cell.isFuture}
-                      onPress={() => setSelectedDate(cell.dateStr)}
-                      style={[
-                        styles.dayCell,
-                        {
-                          backgroundColor: isSelected
-                            ? theme.accent
-                            : isDone
-                            ? theme.accentSoft
-                            : 'transparent',
-                          borderColor: isToday ? theme.accent : 'transparent',
-                          borderWidth: isToday && !isSelected ? 1.5 : 0,
-                          opacity: cell.isFuture ? 0.28 : 1,
-                        },
-                      ]}
-                    >
-                      {isDone ? (
-                        <Text style={{ fontSize: 13 }}>👑</Text>
-                      ) : (
-                        <Text
+                    return (
+                      <View key={cell.dateStr} style={styles.dayCellWrapper}>
+                        <Pressable
+                          disabled={cell.isFuture}
+                          onPress={() => setSelectedDate(cell.dateStr)}
                           style={[
-                            styles.dayNumber,
+                            styles.dayCell,
                             {
-                              color: isSelected
-                                ? theme.accentText
-                                : theme.textPrimary,
+                              backgroundColor: isSelected
+                                ? theme.accent
+                                : isDone
+                                ? theme.accentSoft
+                                : 'transparent',
+                              borderColor: isToday ? theme.accent : 'transparent',
+                              borderWidth: isToday && !isSelected ? 1.5 : 0,
+                              opacity: cell.isFuture ? 0.28 : 1,
                             },
                           ]}
                         >
-                          {cell.day}
-                        </Text>
-                      )}
-                    </Pressable>
-                  </View>
-                );
-              })}
+                          {isDone ? (
+                            <>
+                              <Text style={{ fontSize: 12, lineHeight: 14 }}>👑</Text>
+                              <Text
+                                style={[
+                                  styles.doneDayNumber,
+                                  {
+                                    color: isSelected
+                                      ? theme.accentText
+                                      : theme.accent,
+                                  },
+                                ]}
+                              >
+                                {cell.day}
+                              </Text>
+                            </>
+                          ) : (
+                            <Text
+                              style={[
+                                styles.dayNumber,
+                                {
+                                  color: isSelected
+                                    ? theme.accentText
+                                    : theme.textPrimary,
+                                },
+                              ]}
+                            >
+                              {cell.day}
+                            </Text>
+                          )}
+                        </Pressable>
+                      </View>
+                    );
+                  })}
+                </View>
+              ))}
             </View>
           </View>
 
@@ -411,11 +452,14 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   daysGrid: {
+    width: '100%',
+  },
+  calendarWeekRow: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
+    width: '100%',
   },
   dayCellWrapper: {
-    width: '14.2857%',
+    flex: 1,
     aspectRatio: 1,
     padding: 3,
   },
@@ -428,6 +472,11 @@ const styles = StyleSheet.create({
   dayNumber: {
     fontSize: 13,
     fontWeight: '700',
+  },
+  doneDayNumber: {
+    fontSize: 9,
+    fontWeight: '800',
+    lineHeight: 11,
   },
   playDailyBtn: {
     borderRadius: 16,

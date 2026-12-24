@@ -79,12 +79,63 @@ export function saveStats(stats: PlayerStats): Promise<void> {
   return saveJson(KEYS.STATS, stats);
 }
 
+function isValidCard(raw: unknown): boolean {
+  if (!raw || typeof raw !== 'object') return false;
+  const c = raw as Record<string, unknown>;
+  return (
+    typeof c.id === 'string' &&
+    typeof c.suit === 'string' &&
+    typeof c.rank === 'number' &&
+    c.rank >= 1 &&
+    c.rank <= 13 &&
+    typeof c.faceUp === 'boolean'
+  );
+}
+
+function clampNonNegInt(val: unknown): number {
+  const n = typeof val === 'number' ? val : Number(val);
+  return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
+}
+
 export async function loadActiveGame(): Promise<GameState | null> {
   const parsed = await loadRawJson<GameState>(KEYS.ACTIVE_GAME);
-  if (!parsed || !Array.isArray(parsed.tableau) || parsed.tableau.length !== 7) {
+  if (
+    !parsed ||
+    typeof parsed !== 'object' ||
+    parsed.isWon ||
+    !Array.isArray(parsed.stock) ||
+    !Array.isArray(parsed.waste) ||
+    !Array.isArray(parsed.foundations) ||
+    parsed.foundations.length !== 4 ||
+    !parsed.foundations.every(Array.isArray) ||
+    !Array.isArray(parsed.tableau) ||
+    parsed.tableau.length !== 7 ||
+    !parsed.tableau.every(Array.isArray) ||
+    (parsed.drawMode !== 1 && parsed.drawMode !== 3)
+  ) {
     return null;
   }
-  return parsed;
+
+  const allCards = [
+    ...parsed.stock,
+    ...parsed.waste,
+    ...parsed.foundations.flat(),
+    ...parsed.tableau.flat(),
+  ];
+  if (allCards.length !== 52 || !allCards.every(isValidCard)) {
+    return null;
+  }
+
+  return {
+    ...parsed,
+    seed: clampNonNegInt(parsed.seed) || 1,
+    score: clampNonNegInt(parsed.score),
+    moves: clampNonNegInt(parsed.moves),
+    recycleCount: clampNonNegInt(parsed.recycleCount),
+    elapsedSeconds: clampNonNegInt(parsed.elapsedSeconds),
+    isWon: false,
+    history: Array.isArray(parsed.history) ? parsed.history.slice(-80) : [],
+  };
 }
 
 export function saveActiveGame(game: GameState | null): Promise<void> {

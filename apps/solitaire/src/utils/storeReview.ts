@@ -27,22 +27,11 @@ export function maybeRequestStoreReview(totalGamesWon: number): void {
 }
 
 /**
- * Triggered when the player taps "Rate GB Solitaire" in our friendly pre-prompt.
- * Uses native in-app review when available, otherwise opens the App Store / Play Store review page.
+ * Triggered when the player explicitly taps "Rate GB Solitaire" in our friendly pre-prompt.
+ * Opens the direct App Store / Play Store review URL per Apple HIG so explicit taps
+ * never silently no-op due to modal-dismissal timing or OS prompt throttling.
  */
 export async function triggerImmediateStoreReview(): Promise<void> {
-  if (Platform.OS !== 'web') {
-    try {
-      const available = await StoreReview.isAvailableAsync();
-      if (available) {
-        await StoreReview.requestReview();
-        return;
-      }
-    } catch {
-      // Fall back to direct store review URL
-    }
-  }
-
   await openStoreReviewPage({
     iosAppId: '6843199668',
     androidPackage: 'com.gamerboy.solitaire',

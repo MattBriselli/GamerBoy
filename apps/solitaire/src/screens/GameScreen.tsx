@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AppState,
+  KeyboardAvoidingView,
   Modal,
   Platform,
   Pressable,
@@ -14,6 +15,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   AppTheme,
+  trackFeatureEvent,
   triggerLightHaptic,
   triggerMediumHaptic,
   triggerSuccessHaptic,
@@ -48,7 +50,7 @@ export interface GameScreenProps {
   victoryCascadeEnabled?: boolean;
   showTimerAndScore?: boolean;
   leftHanded?: boolean;
-  highScore: number;
+  isNewHighScore?: boolean;
   newlyUnlockedBadges?: AchievementDef[];
   isPaused?: boolean;
   onUpdateGame: (updater: (prev: GameState) => GameState) => void;
@@ -70,7 +72,7 @@ export function GameScreen({
   victoryCascadeEnabled = true,
   showTimerAndScore = true,
   leftHanded = false,
-  highScore,
+  isNewHighScore = false,
   newlyUnlockedBadges = [],
   isPaused = false,
   onUpdateGame,
@@ -95,6 +97,8 @@ export function GameScreen({
   const wonReportedSeedRef = useRef<string | null>(null);
   const latestGameRef = useRef(game);
   const liveSecondsRef = useRef(liveSeconds);
+  const isAutoCompletingRef = useRef(false);
+  const autoCompleteStallRef = useRef(0);
 
   useEffect(() => {
     latestGameRef.current = game;
@@ -103,6 +107,20 @@ export function GameScreen({
   useEffect(() => {
     liveSecondsRef.current = liveSeconds;
   }, [liveSeconds]);
+
+  useEffect(() => {
+    isAutoCompletingRef.current = isAutoCompleting;
+    if (!isAutoCompleting) {
+      autoCompleteStallRef.current = 0;
+    }
+  }, [isAutoCompleting]);
+
+  // Clear elevated z-index boost once card flight finishes so stock count badge stays visible
+  useEffect(() => {
+    if (elevatedIds.size === 0) return;
+    const t = setTimeout(() => setElevatedIds(EMPTY_SET), 280);
+    return () => clearTimeout(t);
+  }, [elevatedIds]);
 
   // Report win once per completed deal
   useEffect(() => {
@@ -162,9 +180,18 @@ export function GameScreen({
     return () => clearTimeout(t);
   }, [activeHint]);
 
-  // Cascading Auto-Complete stepper
+  // Cascading Auto-Complete stepper (pauses with modals/background and aborts on no-progress cycles)
   useEffect(() => {
-    if (!isAutoCompleting || game.isWon) return;
+    if (
+      !isAutoCompleting ||
+      game.isWon ||
+      isPaused ||
+      userPaused ||
+      dealMenuVisible ||
+      !isAppActive
+    ) {
+      return;
+    }
     const stepTimer = setTimeout(() => {
       const current = latestGameRef.current;
       const next = stepAutoComplete(current);
@@ -172,6 +199,25 @@ export function GameScreen({
         setIsAutoCompleting(false);
         return;
       }
+      const prevFoundationCount = current.foundations.reduce(
+        (sum, p) => sum + p.length,
+        0
+      );
+      const nextFoundationCount = next.foundations.reduce(
+        (sum, p) => sum + p.length,
+        0
+      );
+      if (nextFoundationCount > prevFoundationCount) {
+        autoCompleteStallRef.current = 0;
+      } else {
+        autoCompleteStallRef.current += 1;
+        const maxCycleSteps = current.stock.length + current.waste.length + 2;
+        if (autoCompleteStallRef.current > maxCycleSteps) {
+          setIsAutoCompleting(false);
+          return;
+        }
+      }
+
       // Find which card just landed on a foundation so it stays elevated during flight
       const prevFoundationIds = new Set(
         current.foundations.flatMap((p) => p.map((c) => c.id))
@@ -190,9 +236,21 @@ export function GameScreen({
       }));
     }, 105);
     return () => clearTimeout(stepTimer);
-  }, [isAutoCompleting, game, hapticsEnabled, onUpdateGame]);
+  }, [
+    isAutoCompleting,
+    game,
+    isPaused,
+    userPaused,
+    dealMenuVisible,
+    isAppActive,
+    hapticsEnabled,
+    onUpdateGame,
+  ]);
 
-  const autoCompleteReady = useMemo(() => canAutoComplete(game), [game]);
+  const autoCompleteReady = useMemo(
+    () => (isAutoCompleting ? false : canAutoComplete(game)),
+    [game, isAutoCompleting]
+  );
 
   const triggerFreshDeal = (dealFactory: () => GameState) => {
     wonReportedSeedRef.current = null;
@@ -203,6 +261,7 @@ export function GameScreen({
     setActiveHint(null);
     setElevatedIds(EMPTY_SET);
     const fresh = dealFactory();
+    liveSecondsRef.current = fresh.elapsedSeconds;
     setLiveSeconds(fresh.elapsedSeconds);
   };
 
@@ -212,7 +271,7 @@ export function GameScreen({
 
   const handleStockPress = useCallback(() => {
     const cur = latestGameRef.current;
-    if (cur.isWon) return;
+    if (cur.isWon || isAutoCompletingRef.current) return;
     setActiveHint(null);
 
     const movedIds =
@@ -234,7 +293,7 @@ export function GameScreen({
   const handleSmartTap = useCallback(
     (from: PileLocation) => {
       const cur = latestGameRef.current;
-      if (cur.isWon) return;
+      if (cur.isWon || isAutoCompletingRef.current) return;
       setActiveHint(null);
 
       const target = findSmartMoveForLocation(cur, from);
@@ -264,7 +323,7 @@ export function GameScreen({
   const handleDropMove = useCallback(
     (from: PileLocation, to: PileLocation) => {
       const cur = latestGameRef.current;
-      if (cur.isWon) return;
+      if (cur.isWon || isAutoCompletingRef.current) return;
       setActiveHint(null);
 
       const moving = getMovingCards(cur, from) ?? [];
@@ -318,6 +377,7 @@ export function GameScreen({
     );
     setElevatedIds(movedBack.length > 0 ? new Set(movedBack) : EMPTY_SET);
 
+    trackFeatureEvent('gb-solitaire', 'undo');
     triggerLightHaptic(hapticsEnabled);
     onUpdateGame(() => ({
       ...next,
@@ -327,6 +387,7 @@ export function GameScreen({
 
   const handleHint = () => {
     if (isAutoCompleting || game.isWon) return;
+    trackFeatureEvent('gb-solitaire', 'hint');
     const suggestion = findHint(game);
     if (suggestion) {
       triggerLightHaptic(hapticsEnabled);
@@ -351,13 +412,14 @@ export function GameScreen({
   };
 
   const handlePlayCustomSeedSubmit = () => {
-    const parsed = parseInt(seedInput.replace(/[^0-9]/g, ''), 10);
+    const parsed = parseInt(seedInput.replace(/[^0-9]/g, '').slice(0, 9), 10);
     if (!Number.isFinite(parsed) || parsed <= 0) return;
     setSeedInput('');
-    triggerFreshDeal(() => onPlayCustomSeed(parsed));
+    triggerFreshDeal(() => onPlayCustomSeed(parsed >>> 0));
   };
 
   const handleShareResult = async () => {
+    trackFeatureEvent('gb-solitaire', 'share_seed');
     const label =
       game.dealType === 'daily' && game.dailyDate
         ? `Daily Challenge ${game.dailyDate}`
@@ -385,8 +447,6 @@ export function GameScreen({
     }
   };
 
-  const isNewHighScore = game.isWon && game.score >= highScore && game.score > 0;
-
   return (
     <LinearGradient colors={theme.tableGradient} style={styles.gradient}>
       <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
@@ -401,7 +461,12 @@ export function GameScreen({
           showTimerAndScore={showTimerAndScore}
           canPause={hasMoves && !game.isWon}
           isPaused={userPaused}
-          onTogglePause={() => setUserPaused((p) => !p)}
+          onTogglePause={() =>
+            setUserPaused((p) => {
+              if (!p) trackFeatureEvent('gb-solitaire', 'pause');
+              return !p;
+            })
+          }
           onBackToMenu={handleLeaveToMenu}
           onOpenStats={onOpenStats}
         />
@@ -429,11 +494,14 @@ export function GameScreen({
           onSettingsPress={onOpenStats}
           onHintPress={handleHint}
           onUndoPress={handleUndo}
-          onAutoCompletePress={() => setIsAutoCompleting(true)}
+          onAutoCompletePress={() => {
+            trackFeatureEvent('gb-solitaire', 'auto_complete');
+            setIsAutoCompleting(true);
+          }}
         />
 
         <SafeAreaView edges={['bottom']} style={{ backgroundColor: theme.surface }}>
-          <AdBanner config={SOLITAIRE_AD_UNITS} theme={theme} appId="GB Solitaire" placement="game" compact />
+          <AdBanner config={SOLITAIRE_AD_UNITS} theme={theme} appId="gb-solitaire" placement="game" compact />
         </SafeAreaView>
       </SafeAreaView>
 
@@ -503,113 +571,119 @@ export function GameScreen({
         animationType="fade"
         onRequestClose={() => setDealMenuVisible(false)}
       >
-        <Pressable
-          style={styles.backdrop}
-          onPress={() => setDealMenuVisible(false)}
+        <KeyboardAvoidingView
+          style={{ flex: 1 }}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         >
           <Pressable
-            style={[
-              styles.sheetCard,
-              {
-                backgroundColor: theme.surfaceElevated,
-                borderColor: theme.surfaceBorder,
-              },
-            ]}
-            onPress={(e) => e.stopPropagation()}
+            style={styles.backdrop}
+            onPress={() => setDealMenuVisible(false)}
           >
-            <Text style={[styles.sheetTitle, { color: theme.textPrimary }]}>
-              Deal Options
-            </Text>
-            <Text style={[styles.sheetSub, { color: theme.textMuted }]}>
-              Seed #{game.seed} • Draw {game.drawMode}
-            </Text>
-
             <Pressable
-              onPress={() => triggerFreshDeal(onNewWinningDeal)}
-              style={[styles.sheetPrimaryBtn, { backgroundColor: theme.accent }]}
-            >
-              <Text style={[styles.sheetPrimaryText, { color: theme.accentText }]}>
-                ✦ New Winning Deal
-              </Text>
-            </Pressable>
-
-            <Pressable
-              onPress={() => triggerFreshDeal(onNewStandardDeal)}
               style={[
-                styles.sheetOptionBtn,
-                { backgroundColor: theme.surface, borderColor: theme.surfaceBorder },
+                styles.sheetCard,
+                {
+                  backgroundColor: theme.surfaceElevated,
+                  borderColor: theme.surfaceBorder,
+                },
               ]}
+              onPress={(e) => e.stopPropagation()}
             >
-              <Text style={[styles.sheetOptionText, { color: theme.textPrimary }]}>
-                🃏 Classic Random Deal
+              <Text style={[styles.sheetTitle, { color: theme.textPrimary }]}>
+                Deal Options
               </Text>
-            </Pressable>
-
-            <Pressable
-              onPress={() => triggerFreshDeal(onReplayCurrentSeed)}
-              style={[
-                styles.sheetOptionBtn,
-                { backgroundColor: theme.surface, borderColor: theme.surfaceBorder },
-              ]}
-            >
-              <Text style={[styles.sheetOptionText, { color: theme.textPrimary }]}>
-                ↻ Restart Current Board
+              <Text style={[styles.sheetSub, { color: theme.textMuted }]}>
+                Seed #{game.seed} • Draw {game.drawMode}
               </Text>
-            </Pressable>
 
-            {/* Race a Friend's Seed # */}
-            <View style={styles.seedRow}>
-              <TextInput
-                value={seedInput}
-                onChangeText={setSeedInput}
-                placeholder="Enter Seed # (e.g. 10027)"
-                placeholderTextColor={theme.textMuted}
-                keyboardType="number-pad"
-                returnKeyType="go"
-                onSubmitEditing={handlePlayCustomSeedSubmit}
-                style={[
-                  styles.seedInput,
-                  {
-                    backgroundColor: theme.surface,
-                    borderColor: theme.surfaceBorder,
-                    color: theme.textPrimary,
-                  },
-                ]}
-              />
               <Pressable
-                onPress={handlePlayCustomSeedSubmit}
-                disabled={!(parseInt(seedInput.replace(/[^0-9]/g, ''), 10) > 0)}
-                style={[
-                  styles.seedGoBtn,
-                  {
-                    backgroundColor: theme.accentSoft,
-                    borderColor: theme.accent,
-                    opacity:
-                      parseInt(seedInput.replace(/[^0-9]/g, ''), 10) > 0
-                        ? 1
-                        : 0.4,
-                  },
-                ]}
+                onPress={() => triggerFreshDeal(onNewWinningDeal)}
+                style={[styles.sheetPrimaryBtn, { backgroundColor: theme.accent }]}
               >
-                <Text style={[styles.seedGoText, { color: theme.accent }]}>
-                  Play
+                <Text style={[styles.sheetPrimaryText, { color: theme.accentText }]}>
+                  ✦ New Winning Deal
                 </Text>
               </Pressable>
-            </View>
 
-            <Pressable
-              onPress={() => {
-                setSeedInput('');
-                setDealMenuVisible(false);
-              }}
-              style={styles.sheetCancelBtn}
-            >
-              <Text style={[styles.sheetCancelText, { color: theme.textMuted }]}>
-                Cancel
-              </Text>
+              <Pressable
+                onPress={() => triggerFreshDeal(onNewStandardDeal)}
+                style={[
+                  styles.sheetOptionBtn,
+                  { backgroundColor: theme.surface, borderColor: theme.surfaceBorder },
+                ]}
+              >
+                <Text style={[styles.sheetOptionText, { color: theme.textPrimary }]}>
+                  🃏 Classic Random Deal
+                </Text>
+              </Pressable>
+
+              <Pressable
+                onPress={() => triggerFreshDeal(onReplayCurrentSeed)}
+                style={[
+                  styles.sheetOptionBtn,
+                  { backgroundColor: theme.surface, borderColor: theme.surfaceBorder },
+                ]}
+              >
+                <Text style={[styles.sheetOptionText, { color: theme.textPrimary }]}>
+                  ↻ Restart Current Board
+                </Text>
+              </Pressable>
+
+              {/* Race a Friend's Seed # */}
+              <View style={styles.seedRow}>
+                <TextInput
+                  value={seedInput}
+                  onChangeText={(t) => setSeedInput(t.replace(/[^0-9]/g, '').slice(0, 9))}
+                  placeholder="Enter Seed # (e.g. 10027)"
+                  placeholderTextColor={theme.textMuted}
+                  keyboardType="numbers-and-punctuation"
+                  returnKeyType="go"
+                  maxLength={9}
+                  onSubmitEditing={handlePlayCustomSeedSubmit}
+                  style={[
+                    styles.seedInput,
+                    {
+                      backgroundColor: theme.surface,
+                      borderColor: theme.surfaceBorder,
+                      color: theme.textPrimary,
+                    },
+                  ]}
+                />
+                <Pressable
+                  onPress={handlePlayCustomSeedSubmit}
+                  disabled={!(parseInt(seedInput.replace(/[^0-9]/g, ''), 10) > 0)}
+                  style={[
+                    styles.seedGoBtn,
+                    {
+                      backgroundColor: theme.accentSoft,
+                      borderColor: theme.accent,
+                      opacity:
+                        parseInt(seedInput.replace(/[^0-9]/g, ''), 10) > 0
+                          ? 1
+                          : 0.4,
+                    },
+                  ]}
+                >
+                  <Text style={[styles.seedGoText, { color: theme.accent }]}>
+                    Play
+                  </Text>
+                </Pressable>
+              </View>
+
+              <Pressable
+                onPress={() => {
+                  setSeedInput('');
+                  setDealMenuVisible(false);
+                }}
+                style={styles.sheetCancelBtn}
+              >
+                <Text style={[styles.sheetCancelText, { color: theme.textMuted }]}>
+                  Cancel
+                </Text>
+              </Pressable>
             </Pressable>
           </Pressable>
-        </Pressable>
+        </KeyboardAvoidingView>
       </Modal>
 
       {/* Victory Summary Modal */}

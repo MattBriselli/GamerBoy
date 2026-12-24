@@ -123,7 +123,7 @@ export const THEMES: Record<ThemeId, AppTheme> = {
     surfaceBorder: 'rgba(120, 102, 78, 0.2)',
     textPrimary: '#1C1917',
     textSecondary: '#57534E',
-    textMuted: '#8A8178',
+    textMuted: '#6B635B',
     accent: '#B45309',
     accentText: '#FFFBEB',
     accentSoft: 'rgba(180, 83, 9, 0.12)',

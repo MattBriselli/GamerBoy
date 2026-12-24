@@ -159,6 +159,68 @@ test('app telemetry records zero-ID dau_ping, wau_ping, and mau_ping into active
   assert.equal(db.calls[2].bound[4], 0);
 });
 
+test('app telemetry records feature_event and ignores owner gameplay telemetry while preserving owner pings', async () => {
+  const db = createMockDb();
+  const res = await worker.fetch(
+    makeReq('/telemetry/app', {
+      events: [
+        { type: 'feature_event', app: 'gb-solitaire', platform: 'ios', appVersion: '1.0.0', event: 'hint', detail: 'default' },
+        { type: 'feature_event', app: 'gb-solitaire', platform: 'ios', appVersion: '1.0.0', event: 'ad_error', detail: 'no_fill' },
+        { type: 'game_loop', app: 'gb-solitaire', platform: 'ios', event: 'won', isOwner: true },
+        { type: 'dau_ping', app: 'gb-solitaire', platform: 'ios', isOwner: true },
+      ],
+    }),
+    { DB: db }
+  );
+  assert.equal(res.status, 202);
+  const body = await res.json();
+  assert.equal(body.recorded, 3);
+  assert.match(db.calls[0].sql, /INSERT INTO feature_events_daily/);
+  assert.equal(db.calls[0].bound[3], '1-0-0');
+  assert.equal(db.calls[0].bound[4], 'hint');
+  assert.equal(db.calls[1].bound[4], 'ad_error');
+  assert.equal(db.calls[1].bound[5], 'no_fill');
+  assert.match(db.calls[2].sql, /INSERT INTO active_user_pings/);
+  assert.equal(db.calls[2].bound[4], 1);
+});
+
+test('feedback endpoint keeps reply contact private in D1 and omits it from public GitHub issue', async () => {
+  const db = createMockDb();
+  let capturedIssueBody = '';
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    if (String(url).includes('api.github.com/repos/')) {
+      const parsed = JSON.parse(init.body);
+      capturedIssueBody = parsed.body;
+      return new Response(JSON.stringify({ number: 99 }), {
+        status: 201,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+    return origFetch(url, init);
+  };
+  try {
+    const res = await worker.fetch(
+      makeReq('/feedback', {
+        app: 'GB Solitaire',
+        category: 'bug',
+        message: 'Cards overlapped on iPad',
+        contact: 'player@example.com',
+      }),
+      { DB: db, GITHUB_TOKEN: 'tok' }
+    );
+    assert.equal(res.status, 201);
+    assert.ok(!capturedIssueBody.includes('player@example.com'));
+    assert.match(capturedIssueBody, /stored privately in D1/);
+    const contactCall = db.calls.find((c) => /INSERT INTO feedback_contacts/.test(c.sql));
+    assert.ok(contactCall);
+    assert.equal(contactCall.bound[4], 99);
+    assert.equal(contactCall.bound[5], 'player@example.com');
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
 test('feedback endpoint catches honeypot spam and enforces hourly rate limit', async () => {
   const dbSpam = createMockDb();
   const spamRes = await worker.fetch(

@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -98,15 +99,28 @@ export function LeaderboardModal({
     };
   }, [visible, period, sort, refreshTick, identity?.playerId, onBadgesSynced]);
 
+  const handleSelectPeriod = (nextPeriod: LeaderboardPeriod) => {
+    if (nextPeriod === period) return;
+    setLoading(true);
+    setError(null);
+    setPeriod(nextPeriod);
+  };
+
+  const handleSelectSort = (nextSort: LeaderboardSort) => {
+    if (nextSort === sort) return;
+    setLoading(true);
+    setError(null);
+    setSort(nextSort);
+  };
+
+  const isLoadingView = loading || (visible && !data && !error);
+
   const handleRerollPress = async () => {
     if (rerolling) return;
     setRerolling(true);
     try {
       await onRerollHandle();
-      // Refresh board after handle sync so user immediately sees their new handle
-      setTimeout(() => {
-        triggerRefresh();
-      }, 250);
+      triggerRefresh();
     } finally {
       setRerolling(false);
     }
@@ -130,7 +144,14 @@ export function LeaderboardModal({
           { backgroundColor: theme.tableGradient[1] },
         ]}
       >
-        <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right', 'bottom']}>
+        <SafeAreaView
+          style={styles.safeArea}
+          edges={
+            Platform.OS === 'ios'
+              ? ['left', 'right', 'bottom']
+              : ['top', 'left', 'right', 'bottom']
+          }
+        >
           {/* Header */}
           <View
             style={[
@@ -248,7 +269,7 @@ export function LeaderboardModal({
                   return (
                     <Pressable
                       key={p}
-                      onPress={() => setPeriod(p)}
+                      onPress={() => handleSelectPeriod(p)}
                       style={[
                         styles.segBtn,
                         active && { backgroundColor: theme.accent },
@@ -294,7 +315,7 @@ export function LeaderboardModal({
                 return (
                   <Pressable
                     key={opt.id}
-                    onPress={() => setSort(opt.id)}
+                    onPress={() => handleSelectSort(opt.id)}
                     style={[
                       styles.sortChip,
                       {
@@ -319,11 +340,11 @@ export function LeaderboardModal({
             <View style={styles.periodMetaRow}>
               <Text style={[styles.periodMetaText, { color: theme.textMuted }]}>
                 {sort === 'time'
-                  ? `Fastest win • ${data?.periodKey ?? ''}`
+                  ? `Fastest win${data?.periodKey ? ` • ${data.periodKey}` : ''}`
                   : sort === 'moves'
-                  ? `Fewest moves • ${data?.periodKey ?? ''}`
+                  ? `Fewest moves${data?.periodKey ? ` • ${data.periodKey}` : ''}`
                   : sort === 'streak'
-                  ? `Best win streak • ${data?.periodKey ?? ''}`
+                  ? `Best win streak${data?.periodKey ? ` • ${data.periodKey}` : ''}`
                   : period === 'daily'
                   ? `Best single-game score • ${data?.periodKey ?? 'Today (UTC)'}`
                   : `Total weekly score • ${data?.periodKey ?? 'This Week'}`}
@@ -368,7 +389,7 @@ export function LeaderboardModal({
             )}
 
             {/* Standings List */}
-            {loading && !data ? (
+            {isLoadingView && !data ? (
               <View style={styles.centerState}>
                 <ActivityIndicator size="large" color={theme.accent} />
                 <Text style={[styles.stateText, { color: theme.textMuted }]}>
@@ -535,7 +556,7 @@ export function LeaderboardModal({
               GLOBAL CHAMPION BADGES
             </Text>
             <Text style={[styles.badgeIntro, { color: theme.textMuted }]}>
-              Awarded permanently when a Daily or Weekly board closes with you in the Top X.
+              Awarded permanently when a Daily or Weekly board closes with you in the Top 50, Top 10, or #1.
             </Text>
             <View style={styles.badgesGrid}>
               {CHAMPION_BADGES.map((badge) => {
@@ -754,6 +775,7 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     marginBottom: 12,
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 8,

@@ -16,6 +16,7 @@ import {
   ThemeId,
 } from '@gamerboy/core';
 import { formatDuration } from '../components/TopHud';
+import { ACHIEVEMENTS } from '../engine/achievements';
 import { Card, DrawMode, GameState } from '../engine/types';
 import { PlayerStats, UserSettings } from '../storage/persistence';
 
@@ -23,6 +24,7 @@ export interface HomeScreenProps {
   theme: AppTheme;
   settings: UserSettings;
   stats: PlayerStats;
+  todayStr?: string;
   playerHandle?: string;
   savedGame: GameState | null;
   onResumeGame: () => void;
@@ -56,6 +58,7 @@ export function HomeScreen({
   theme,
   settings,
   stats,
+  todayStr: todayStrProp,
   playerHandle,
   savedGame,
   onResumeGame,
@@ -68,7 +71,7 @@ export function HomeScreen({
   onChangeDrawMode,
   onChangeTheme,
 }: HomeScreenProps) {
-  const todayStr = formatLocalDate();
+  const todayStr = todayStrProp ?? formatLocalDate();
   const isTodayCompleted = stats.completedDailyDates.includes(todayStr);
 
   return (
@@ -141,11 +144,14 @@ export function HomeScreen({
                   ● IN PROGRESS
                 </Text>
                 <Text style={[styles.resumeMeta, { color: theme.textSecondary }]}>
-                  {savedGame.dealType.toUpperCase()} • DRAW {savedGame.drawMode}
+                  {savedGame.dealType === 'standard'
+                    ? 'CLASSIC'
+                    : savedGame.dealType.toUpperCase()}{' '}
+                  • DRAW {savedGame.drawMode}
                 </Text>
               </View>
               <View style={styles.resumeRow}>
-                <View>
+                <View style={{ flex: 1, marginRight: 10 }}>
                   <Text style={[styles.resumeTitle, { color: theme.textPrimary }]}>
                     Continue Game
                   </Text>
@@ -177,7 +183,7 @@ export function HomeScreen({
                 },
               ]}
             >
-              <View>
+              <View style={{ flex: 1, marginRight: 10 }}>
                 <Text style={[styles.primaryCtaTitle, { color: theme.accentText }]}>
                   ✦ New Winning Deal
                 </Text>
@@ -334,7 +340,8 @@ export function HomeScreen({
                   Stats &amp; Settings
                 </Text>
                 <Text style={[styles.halfCardSub, { color: theme.textMuted }]}>
-                  {stats.gamesWon} wins • {stats.unlockedAchievements?.length ?? 0}/10 badges
+                  {stats.gamesWon} wins • {stats.unlockedAchievements?.length ?? 0}/
+                  {ACHIEVEMENTS.length} badges
                 </Text>
               </Pressable>
             </View>

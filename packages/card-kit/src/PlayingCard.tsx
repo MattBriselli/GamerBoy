@@ -69,6 +69,7 @@ export const PlayingCard = memo(function PlayingCard({
                   styles.backGlyph,
                   { color: theme.cardBackTrim, fontSize: Math.max(9, Math.round(width * 0.22)) },
                 ]}
+                allowFontScaling={false}
               >
                 {theme.cardBackGlyph ?? '✦'}
               </Text>

@@ -1,6 +1,8 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Platform } from 'react-native';
-import { GAMERBOY_TELEMETRY_ENDPOINT } from './telemetry';
+
+const GAMERBOY_TELEMETRY_ENDPOINT =
+  'https://gamerboy-feedback.mattbriselli.workers.dev/telemetry/app';
 
 export type ActiveUserPingType = 'dau_ping' | 'wau_ping' | 'mau_ping';
 
@@ -8,6 +10,8 @@ const OWNER_FLAG_KEY = 'owner_device_flag';
 const LAST_DAU_KEY = 'last_dau_day';
 const LAST_WAU_KEY = 'last_wau_week';
 const LAST_MAU_KEY = 'last_mau_month';
+
+let cachedOwnerFlag: boolean | null = null;
 
 export function utcPeriodKeys(now = new Date()): {
   day: string;
@@ -28,14 +32,18 @@ export function utcPeriodKeys(now = new Date()): {
 }
 
 export async function isOwnerDevice(): Promise<boolean> {
+  if (cachedOwnerFlag !== null) return cachedOwnerFlag;
   try {
-    return (await AsyncStorage.getItem(OWNER_FLAG_KEY)) === '1';
+    const val = (await AsyncStorage.getItem(OWNER_FLAG_KEY)) === '1';
+    cachedOwnerFlag = val;
+    return val;
   } catch {
     return false;
   }
 }
 
 export async function setOwnerDevice(enabled: boolean): Promise<void> {
+  cachedOwnerFlag = enabled;
   try {
     if (enabled) {
       await AsyncStorage.setItem(OWNER_FLAG_KEY, '1');
@@ -47,14 +55,13 @@ export async function setOwnerDevice(enabled: boolean): Promise<void> {
   }
 }
 
-/**
- * Returns only the ping names due right now (at most once per UTC day/week/month).
- * Stores zero user IDs or device IDs; only the last pinged period keys on-device.
- */
-export async function consumeDueActivePings(
+async function getDueActivePings(
   now = new Date()
-): Promise<ActiveUserPingType[]> {
-  const { day, week, month } = utcPeriodKeys(now);
+): Promise<{
+  due: ActiveUserPingType[];
+  periods: { day: string; week: string; month: string };
+}> {
+  const periods = utcPeriodKeys(now);
   let lastD: string | null = null;
   let lastW: string | null = null;
   let lastM: string | null = null;
@@ -65,45 +72,58 @@ export async function consumeDueActivePings(
       AsyncStorage.getItem(LAST_MAU_KEY),
     ]);
   } catch {
-    return [];
+    return { due: [], periods };
   }
 
   const due: ActiveUserPingType[] = [];
-  if (lastD !== day) due.push('dau_ping');
-  if (lastW !== week) due.push('wau_ping');
-  if (lastM !== month) due.push('mau_ping');
+  if (lastD !== periods.day) due.push('dau_ping');
+  if (lastW !== periods.week) due.push('wau_ping');
+  if (lastM !== periods.month) due.push('mau_ping');
+  return { due, periods };
+}
 
-  if (due.length > 0) {
-    try {
-      await Promise.all([
-        lastD !== day
-          ? AsyncStorage.setItem(LAST_DAU_KEY, day)
-          : Promise.resolve(),
-        lastW !== week
-          ? AsyncStorage.setItem(LAST_WAU_KEY, week)
-          : Promise.resolve(),
-        lastM !== month
-          ? AsyncStorage.setItem(LAST_MAU_KEY, month)
-          : Promise.resolve(),
-      ]);
-    } catch {
-      // Non-fatal storage error
-    }
+async function markActivePingsSent(
+  due: ActiveUserPingType[],
+  periods: { day: string; week: string; month: string }
+): Promise<void> {
+  if (due.length === 0) return;
+  try {
+    await Promise.all([
+      due.includes('dau_ping')
+        ? AsyncStorage.setItem(LAST_DAU_KEY, periods.day)
+        : Promise.resolve(),
+      due.includes('wau_ping')
+        ? AsyncStorage.setItem(LAST_WAU_KEY, periods.week)
+        : Promise.resolve(),
+      due.includes('mau_ping')
+        ? AsyncStorage.setItem(LAST_MAU_KEY, periods.month)
+        : Promise.resolve(),
+    ]);
+  } catch {
+    // Non-fatal storage error
   }
+}
 
+/**
+ * Returns only the ping names due right now (at most once per UTC day/week/month)
+ * and marks them consumed. Kept for backwards compatibility.
+ */
+export async function consumeDueActivePings(
+  now = new Date()
+): Promise<ActiveUserPingType[]> {
+  const { due, periods } = await getDueActivePings(now);
+  await markActivePingsSent(due, periods);
   return due;
 }
 
 function shouldSkipActivePings(): boolean {
   if (typeof fetch !== 'function') return true;
+  if (typeof __DEV__ !== 'undefined' && __DEV__) return true;
   if (typeof process !== 'undefined' && process.env?.NODE_ENV === 'test') {
     return true;
   }
-  if (
-    Platform.OS === 'web' &&
-    typeof navigator !== 'undefined' &&
-    navigator.webdriver === true
-  ) {
+  // Active user pings are mobile-only (worker ignores non-ios/android platforms)
+  if (Platform.OS !== 'ios' && Platform.OS !== 'android') {
     return true;
   }
   return false;
@@ -113,6 +133,7 @@ let inFlightPing: Promise<void> | null = null;
 
 /**
  * Sends at-most-once-per-period zero-ID active user pings (DAU/WAU/MAU) on app open/foreground.
+ * Period keys are only marked consumed after a 2xx response so offline sessions retry later.
  */
 export async function sendGamerBoyActiveUserPings(
   app = 'gb-solitaire'
@@ -122,10 +143,10 @@ export async function sendGamerBoyActiveUserPings(
 
   inFlightPing = (async () => {
     try {
-      const due = await consumeDueActivePings();
+      const { due, periods } = await getDueActivePings();
       if (due.length === 0) return;
       const owner = await isOwnerDevice();
-      await fetch(GAMERBOY_TELEMETRY_ENDPOINT, {
+      const res = await fetch(GAMERBOY_TELEMETRY_ENDPOINT, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
@@ -136,9 +157,12 @@ export async function sendGamerBoyActiveUserPings(
             isOwner: owner,
           })),
         }),
-      }).catch(() => {
-        // Offline-safe, non-blocking
       });
+      if (res.ok) {
+        await markActivePingsSent(due, periods);
+      }
+    } catch {
+      // Offline-safe, non-blocking: will retry next foreground once online
     } finally {
       inFlightPing = null;
     }

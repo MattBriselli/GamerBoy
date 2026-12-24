@@ -20,8 +20,12 @@ export interface TopHudProps {
 }
 
 export function formatDuration(totalSeconds: number): string {
-  const mins = Math.floor(totalSeconds / 60);
-  const secs = totalSeconds % 60;
+  const safe =
+    Number.isFinite(totalSeconds) && totalSeconds > 0
+      ? Math.floor(totalSeconds)
+      : 0;
+  const mins = Math.floor(safe / 60);
+  const secs = safe % 60;
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 }
 
@@ -73,7 +77,10 @@ export function TopHud({
           accessibilityRole="button"
           accessibilityLabel="Back to main menu"
         >
-          <Text style={[styles.menuButtonText, { color: theme.textPrimary }]}>
+          <Text
+            style={[styles.menuButtonText, { color: theme.textPrimary }]}
+            maxFontSizeMultiplier={1.15}
+          >
             ‹ Menu
           </Text>
         </Pressable>
@@ -87,6 +94,7 @@ export function TopHud({
           <Text
             style={[styles.modeBadgeText, { color: theme.accent }]}
             numberOfLines={1}
+            maxFontSizeMultiplier={1.15}
           >
             {modeLabel} • D{drawMode}
           </Text>
@@ -102,18 +110,46 @@ export function TopHud({
             accessibilityLabel="View player statistics"
           >
             <View style={styles.metricCol}>
-              <Text style={[styles.metricLabel, { color: theme.textMuted }]}>SCORE</Text>
-              <Text style={[styles.metricValue, { color: theme.textPrimary }]}>{score}</Text>
+              <Text
+                style={[styles.metricLabel, { color: theme.textMuted }]}
+                maxFontSizeMultiplier={1.15}
+              >
+                SCORE
+              </Text>
+              <Text
+                style={[styles.metricValue, { color: theme.textPrimary }]}
+                maxFontSizeMultiplier={1.15}
+              >
+                {score}
+              </Text>
             </View>
             <View style={styles.metricCol}>
-              <Text style={[styles.metricLabel, { color: theme.textMuted }]}>TIME</Text>
-              <Text style={[styles.metricValue, { color: theme.textPrimary }]}>
+              <Text
+                style={[styles.metricLabel, { color: theme.textMuted }]}
+                maxFontSizeMultiplier={1.15}
+              >
+                TIME
+              </Text>
+              <Text
+                style={[styles.metricValue, { color: theme.textPrimary }]}
+                maxFontSizeMultiplier={1.15}
+              >
                 {formatDuration(elapsedSeconds)}
               </Text>
             </View>
             <View style={styles.metricCol}>
-              <Text style={[styles.metricLabel, { color: theme.textMuted }]}>MOVES</Text>
-              <Text style={[styles.metricValue, { color: theme.textPrimary }]}>{moves}</Text>
+              <Text
+                style={[styles.metricLabel, { color: theme.textMuted }]}
+                maxFontSizeMultiplier={1.15}
+              >
+                MOVES
+              </Text>
+              <Text
+                style={[styles.metricValue, { color: theme.textPrimary }]}
+                maxFontSizeMultiplier={1.15}
+              >
+                {moves}
+              </Text>
             </View>
           </Pressable>
         ) : (

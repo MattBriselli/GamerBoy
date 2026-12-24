@@ -1,3 +1,7 @@
+import { Platform } from 'react-native';
+import { isOwnerDevice } from './activeUserPings';
+import { isNonProductionWebHost } from './telemetry';
+
 export const DEFAULT_LEADERBOARD_BASE_URL =
   'https://gamerboy-leaderboards.mattbriselli.workers.dev';
 
@@ -148,10 +152,29 @@ export async function fetchLeaderboard(params: {
   }
 }
 
+function shouldSkipLeaderboardWrite(): boolean {
+  if (typeof fetch !== 'function') return true;
+  if (typeof __DEV__ !== 'undefined' && __DEV__) return true;
+  if (typeof process !== 'undefined' && process.env?.NODE_ENV === 'test') {
+    return true;
+  }
+  if (
+    Platform.OS === 'web' &&
+    typeof navigator !== 'undefined' &&
+    navigator.webdriver === true
+  ) {
+    return true;
+  }
+  if (isNonProductionWebHost()) return true;
+  return false;
+}
+
 export async function submitLeaderboardScore(
   payload: SubmitScorePayload,
   baseUrl: string = DEFAULT_LEADERBOARD_BASE_URL
 ): Promise<SubmitScoreResult | null> {
+  if (shouldSkipLeaderboardWrite()) return null;
+  if (await isOwnerDevice()) return null;
   try {
     const res = await fetch(`${baseUrl}/leaderboard/submit`, {
       method: 'POST',

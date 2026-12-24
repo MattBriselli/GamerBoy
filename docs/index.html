@@ -291,7 +291,7 @@
     <section class="section">
       <h2>More From GamerBoy Studio</h2>
       <p style="color: var(--muted);">
-        We’re building a collection of fast, ad-free classic card &amp; puzzle games — built with love by an indie developer.
+        We’re building a collection of fast, popup-free classic card &amp; puzzle games — built with love by an indie developer.
       </p>
       <div class="coming-soon">
         <span class="pill">🃏 GB Solitaire — Out Now</span>
@@ -367,6 +367,14 @@
     function sendWebEvent(eventName, useBeacon = false) {
       if (isAnalyticsIgnored) return;
       if (typeof navigator !== 'undefined' && navigator.webdriver === true) return;
+      const host = (window.location.hostname || '').toLowerCase();
+      if (
+        window.location.protocol === 'file:' ||
+        host === 'localhost' ||
+        host === '127.0.0.1' ||
+        host === '::1' ||
+        host.endsWith('.local')
+      ) return;
       const body = JSON.stringify({ event: eventName, source: attributionSource });
       if (useBeacon && typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
         try {

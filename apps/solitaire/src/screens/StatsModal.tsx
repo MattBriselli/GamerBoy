@@ -1,6 +1,7 @@
 import React from 'react';
 import {
   Alert,
+  Linking,
   Modal,
   Platform,
   Pressable,
@@ -21,7 +22,12 @@ import {
   PlayerIdentity,
   THEME_LIST,
   ThemeId,
+  trackFeatureEvent,
 } from '@gamerboy/core';
+import {
+  isAdPrivacyOptionsRequired,
+  showAdPrivacyOptionsForm,
+} from '@gamerboy/monetization';
 import { formatDuration } from '../components/TopHud';
 import { ACHIEVEMENTS } from '../engine/achievements';
 import { DrawMode } from '../engine/types';
@@ -33,7 +39,9 @@ export interface StatsModalProps {
   settings: UserSettings;
   stats: PlayerStats;
   identity: PlayerIdentity | null;
+  appVersion?: string;
   onClose: () => void;
+  onDismiss?: () => void;
   onOpenLeaderboard: () => void;
   onRerollHandle: () => void;
   onOpenFeedback: () => void;
@@ -48,7 +56,9 @@ export function StatsModal({
   settings,
   stats,
   identity,
+  appVersion = '1.0.0',
   onClose,
+  onDismiss,
   onOpenLeaderboard,
   onRerollHandle,
   onOpenFeedback,
@@ -84,12 +94,15 @@ export function StatsModal({
     );
   };
 
+  const showPrivacyOptions = isAdPrivacyOptionsRequired();
+
   return (
     <Modal
       visible={visible}
       animationType="slide"
       presentationStyle="pageSheet"
       onRequestClose={onClose}
+      onDismiss={onDismiss}
     >
       <View
         style={[
@@ -97,7 +110,14 @@ export function StatsModal({
           { backgroundColor: theme.tableGradient[1] },
         ]}
       >
-        <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right', 'bottom']}>
+        <SafeAreaView
+          style={styles.safeArea}
+          edges={
+            Platform.OS === 'ios'
+              ? ['left', 'right', 'bottom']
+              : ['top', 'left', 'right', 'bottom']
+          }
+        >
           {/* Header */}
           <View
             style={[
@@ -824,7 +844,79 @@ export function StatsModal({
                   <Text
                     style={[styles.settingSub, { color: theme.textMuted }]}
                   >
-                    Reviews help other players find an ad-free Solitaire
+                    Reviews help other players discover GB Solitaire
+                  </Text>
+                </View>
+                <Text style={{ color: theme.accent, fontSize: 18, fontWeight: '700' }}>
+                  ›
+                </Text>
+              </Pressable>
+
+              {showPrivacyOptions && (
+                <>
+                  <View
+                    style={[
+                      styles.divider,
+                      { backgroundColor: theme.surfaceBorder },
+                    ]}
+                  />
+                  <Pressable
+                    onPress={() => {
+                      trackFeatureEvent('gb-solitaire', 'privacy_options');
+                      void showAdPrivacyOptionsForm();
+                    }}
+                    style={({ pressed }) => [
+                      styles.settingRow,
+                      { opacity: pressed ? 0.7 : 1 },
+                    ]}
+                  >
+                    <View style={{ flex: 1 }}>
+                      <Text
+                        style={[styles.settingTitle, { color: theme.textPrimary }]}
+                      >
+                        🛡️ Ad Privacy Options
+                      </Text>
+                      <Text
+                        style={[styles.settingSub, { color: theme.textMuted }]}
+                      >
+                        Manage your consent preferences for banner ads
+                      </Text>
+                    </View>
+                    <Text style={{ color: theme.accent, fontSize: 18, fontWeight: '700' }}>
+                      ›
+                    </Text>
+                  </Pressable>
+                </>
+              )}
+
+              <View
+                style={[
+                  styles.divider,
+                  { backgroundColor: theme.surfaceBorder },
+                ]}
+              />
+
+              <Pressable
+                onPress={() =>
+                  void Linking.openURL(
+                    'https://mattbriselli.github.io/GamerBoy/privacy-policy.html'
+                  )
+                }
+                style={({ pressed }) => [
+                  styles.settingRow,
+                  { opacity: pressed ? 0.7 : 1 },
+                ]}
+              >
+                <View style={{ flex: 1 }}>
+                  <Text
+                    style={[styles.settingTitle, { color: theme.textPrimary }]}
+                  >
+                    📄 Privacy Policy
+                  </Text>
+                  <Text
+                    style={[styles.settingSub, { color: theme.textMuted }]}
+                  >
+                    How leaderboards, feedback, and ads handle data
                   </Text>
                 </View>
                 <Text style={{ color: theme.accent, fontSize: 18, fontWeight: '700' }}>
@@ -844,7 +936,7 @@ export function StatsModal({
 
             <View style={styles.versionFooter}>
               <Text style={[styles.versionText, { color: theme.textMuted }]}>
-                GB Solitaire v1.0.0
+                GB Solitaire v{appVersion}
               </Text>
             </View>
           </ScrollView>

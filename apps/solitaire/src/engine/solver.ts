@@ -216,19 +216,28 @@ export const VERIFIED_WINNING_SEEDS: number[] = [
   10129, 10141, 10143, 10147, 10149, 10165, 10167, 10171, 10177, 10187,
 ];
 
+const dailySeedCache = new Map<string, number>();
+
 /**
  * Deterministically derives a guaranteed-winnable Daily Challenge seed for a given
  * YYYY-MM-DD date string so every player gets the exact same solvable board each day.
  */
 export function getDailyWinningSeed(dateStr: string, drawMode: DrawMode): number {
+  const cacheKey = `${dateStr}:${drawMode}`;
+  const cached = dailySeedCache.get(cacheKey);
+  if (cached !== undefined) return cached;
+
   const base = dateToSeed(dateStr, `gamerboy-daily-v1-d${drawMode}`);
   for (let offset = 0; offset < 25; offset++) {
     const candidate = (base + offset * 7919) >>> 0 || 1;
     if (isSeedWinnable(candidate, drawMode, 1500)) {
+      dailySeedCache.set(cacheKey, candidate);
       return candidate;
     }
   }
-  return VERIFIED_WINNING_SEEDS[base % VERIFIED_WINNING_SEEDS.length];
+  const fallback = VERIFIED_WINNING_SEEDS[base % VERIFIED_WINNING_SEEDS.length];
+  dailySeedCache.set(cacheKey, fallback);
+  return fallback;
 }
 
 /**

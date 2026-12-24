@@ -42,7 +42,7 @@ export function computeBoardMetrics(
   const sectionGap = Math.max(12, Math.round(cardHeight * 0.18));
   const tableauTop = topPadding + cardHeight + sectionGap;
   const availableTableauHeight = Math.max(
-    cardHeight * 2.4,
+    cardHeight,
     height - tableauTop - 10
   );
   const wasteFanStep = Math.round(cardWidth * 0.34);
@@ -92,8 +92,18 @@ export function computeColumnOffsets(pile: Card[], m: BoardMetrics): number[] {
     scale = (m.availableTableauHeight - m.cardHeight) / (needed - m.cardHeight);
   }
 
-  const stepDown = Math.max(5, Math.floor(defaultDown * scale));
-  const stepUp = Math.max(14, Math.floor(defaultUp * scale));
+  let stepDown = Math.max(5, Math.floor(defaultDown * scale));
+  let stepUp = Math.max(14, Math.floor(defaultUp * scale));
+
+  // If hard floors still exceed available vertical space (e.g., 19-card stack on short viewports),
+  // compress proportionally so the bottom playable card never slides behind BottomToolbar
+  const maxStackTravel = Math.max(0, m.availableTableauHeight - m.cardHeight);
+  const flooredTravel = downCount * stepDown + upCount * stepUp;
+  if (flooredTravel > maxStackTravel && flooredTravel > 0) {
+    const tightScale = maxStackTravel / flooredTravel;
+    stepDown = Math.max(2, Math.floor(stepDown * tightScale));
+    stepUp = Math.max(7, Math.floor(stepUp * tightScale));
+  }
 
   const offsets: number[] = [0];
   let acc = 0;

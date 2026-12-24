@@ -65,7 +65,7 @@
 <body>
   <div class="container">
     <h1>Privacy Policy</h1>
-    <div class="updated">Effective Date: December 4, 2026 &bull; App: GB Solitaire (GamerBoy Studio)</div>
+    <div class="updated">Effective Date: December 24, 2026 &bull; App: GB Solitaire (GamerBoy Studio)</div>
 
     <p>
       GamerBoy Studio ("we", "our", or "us") built <strong>GB Solitaire</strong> as an ad-supported free mobile game for iOS and Android. This Privacy Policy explains what information is collected, how it is used, and your choices.
@@ -73,37 +73,42 @@
 
     <h2>1. Game Data Stored Locally on Your Device</h2>
     <p>
-      GB Solitaire does <strong>not</strong> require user accounts, registration, or sign-in. Your in-progress card games, high scores, win streaks, Daily Challenge crowns, achievements, and theme preferences are stored locally on your device using on-device storage. Deleting the app removes this local data.
+      GB Solitaire does <strong>not</strong> require user accounts, registration, or sign-in. Your in-progress card games, Daily Challenge crowns, achievements, and theme preferences are stored locally on your device. Deleting the app removes this local data.
     </p>
 
-    <h2>2. Advertising &amp; Third-Party Services (Google AdMob)</h2>
+    <h2>2. Global Leaderboards &amp; Anonymous Studio Handles</h2>
     <p>
-      To keep GB Solitaire free to play, we display non-intrusive banner ads powered by <strong>Google AdMob</strong>. Depending on your region and consent choices, Google AdMob may collect and process device identifiers (such as Apple's IDFA or Google's Advertising ID), approximate location, IP address, and ad interaction metrics to deliver relevant or non-personalized ads and prevent fraud.
+      To power the Daily &amp; Weekly Global Leaderboards without requiring accounts or personal data, GB Solitaire generates a random, anonymous per-install player ID and a randomly generated studio handle (for example, <em>VelvetAce42</em>) that you can reroll anytime in Settings. When you win a game, your anonymous player ID, studio handle, score, completion time, move count, and win/streak statistics are submitted to our Cloudflare D1 leaderboard service so your rank and Champion badges can be computed and displayed publicly under your generated handle. To protect against spam, leaderboard write requests are subject to ephemeral (24-hour) hashed-IP rate limiting.
+    </p>
+
+    <h2>3. Advertising &amp; Third-Party Services (Google AdMob)</h2>
+    <p>
+      To keep GB Solitaire free to play without intrusive video popups, we display gameplay banner ads powered by <strong>Google AdMob</strong>. Depending on your region and consent choices, Google AdMob may collect and process device identifiers (such as Apple's IDFA or Google's Advertising ID), approximate location, IP address, and ad interaction metrics to deliver relevant or non-personalized ads and prevent fraud.
     </p>
     <ul>
       <li><strong>iOS App Tracking Transparency (ATT):</strong> On iOS, we request your explicit permission before accessing the Advertising Identifier (IDFA). If you choose "Ask App Not to Track," we request strictly non-personalized ads.</li>
-      <li><strong>EEA / UK Consent (UMP):</strong> Players in applicable regions are shown a Google User Messaging Platform (UMP) consent dialog to manage ad personalization preferences.</li>
+      <li><strong>EEA / UK Consent (UMP):</strong> Players in applicable regions are shown a Google User Messaging Platform (UMP) consent dialog and can update their preferences anytime via <em>Stats &amp; Settings &rarr; Ad Privacy Options</em>.</li>
       <li>Learn more about how Google uses data at <a href="https://policies.google.com/technologies/partner-sites" target="_blank" rel="noopener">Google Privacy &amp; Terms</a>.</li>
     </ul>
 
-    <h2>3. Anonymous Aggregate Feature Counters</h2>
+    <h2>4. Zero-ID Aggregate Active User &amp; Feature Counters</h2>
     <p>
-      To understand which game modes, settings (such as 4-Color Deck, Left-Handed Layout, or Zen Mode), and achievements players enjoy most, GB Solitaire sends strictly anonymous, daily-aggregated counter increments (for example, "+1 Draw 3 win" or "+1 4-Color Deck enabled") to our own first-party server. These counters contain <strong>no user IDs, no device IDs, no IP addresses, and no personal information</strong>, and cannot be linked back to you or your device.
+      To measure overall app health, active player counts (DAU/WAU/MAU), and which modes, settings, or features players use most, GB Solitaire sends strictly anonymous, aggregated counter increments (for example, "+1 Draw 3 win", "+1 daily active ping", or "+1 4-Color Deck enabled") to our first-party Cloudflare Worker. These counters contain <strong>no user IDs, no device IDs, no IP addresses, and no personal information</strong>, and cannot be linked back to you or your device.
     </p>
 
-    <h2>4. Optional Player Feedback</h2>
+    <h2>5. Optional Player Feedback</h2>
     <p>
-      If you choose to submit a bug report or feature idea through our in-app feedback form or website, only the message, category, app name, platform (iOS/Android/Web), and any optional reply contact you choose to enter are sent so we can respond and improve the game.
+      If you choose to submit a bug report or feature idea through our in-app feedback form or website, your message, category, app version, and platform (iOS/Android/Web) are sent to our feedback service and logged to our GitHub issue tracker so we can track and fix issues. Any optional reply contact (such as an email address) you provide is stored <strong>privately</strong> in our database and is never published on public issue trackers. Feedback submissions also use ephemeral (24-hour) hashed-IP rate limiting to prevent spam.
     </p>
 
-    <h2>5. Children's Privacy</h2>
+    <h2>6. Children's Privacy</h2>
     <p>
       GB Solitaire is rated for general audiences and is not directed specifically to children under 13. We configure Google AdMob with appropriate content ratings and do not knowingly collect personal information from children.
     </p>
 
-    <h2>6. Contact Us</h2>
+    <h2>7. Contact Us</h2>
     <p>
-      If you have any questions about this Privacy Policy, please contact us at
+      If you have any questions or data deletion requests regarding this Privacy Policy or your anonymous leaderboard entry, please contact us at
       <a href="mailto:mattbriselli@gmail.com">mattbriselli@gmail.com</a> or visit our
       <a href="./index.html">Support Page</a>.
     </p>

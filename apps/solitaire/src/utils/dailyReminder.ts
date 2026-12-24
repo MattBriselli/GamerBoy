@@ -33,6 +33,19 @@ export interface ReminderToggleResult {
   permissionDenied?: boolean;
 }
 
+export async function hasDailyReminderPermission(): Promise<boolean> {
+  if (Platform.OS === 'web') return false;
+  try {
+    const existing = await getPermissionsAsync();
+    return Boolean(
+      existing.granted ||
+        existing.ios?.status === IosAuthorizationStatus.PROVISIONAL
+    );
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Schedules or cancels the local 7:00 PM Daily Challenge streak reminder.
  * Safe no-op on Web.

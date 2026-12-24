@@ -202,19 +202,22 @@ function computeDropTarget(
     if (bestFoundation) return bestFoundation.loc;
   }
 
-  let bestTableau: { loc: PileLocation; dist: number } | null = null;
-  for (let col = 0; col < 7; col++) {
-    const slotCenterX = m.colX(col) + m.cardWidth / 2;
-    const dist = Math.abs(centerX - slotCenterX);
-    const candidate: PileLocation = { zone: 'tableau', index: col };
-    if (dist < m.cardWidth * 0.95 && isValidMove(game, from, candidate)) {
-      if (!bestTableau || dist < bestTableau.dist) {
-        bestTableau = { loc: candidate, dist };
+  if (centerY >= m.tableauTop - m.cardHeight * 0.35) {
+    let bestTableau: { loc: PileLocation; dist: number } | null = null;
+    for (let col = 0; col < 7; col++) {
+      const slotCenterX = m.colX(col) + m.cardWidth / 2;
+      const dist = Math.abs(centerX - slotCenterX);
+      const candidate: PileLocation = { zone: 'tableau', index: col };
+      if (dist < m.cardWidth * 0.95 && isValidMove(game, from, candidate)) {
+        if (!bestTableau || dist < bestTableau.dist) {
+          bestTableau = { loc: candidate, dist };
+        }
       }
     }
+    return bestTableau ? bestTableau.loc : null;
   }
 
-  return bestTableau ? bestTableau.loc : null;
+  return null;
 }
 
 export const GameBoard = memo(function GameBoard({
@@ -299,12 +302,21 @@ export const GameBoard = memo(function GameBoard({
 
     let staggerIdx = 0;
 
+    const activeGestureIds = new Set(
+      gestureRef.current?.basePositions.map((p) => p.id) ?? []
+    );
+
     for (const baseCard of ORDERED_CARDS) {
       const id = baseCard.id;
       const ctrl = animControllers[id];
       const pose = poses.get(id);
       const card = cardsById[id];
       if (!ctrl || !pose || !card) continue;
+
+      // Never yank cards currently held by the user's finger on height/banner resize
+      if (activeGestureIds.has(id) && ctrl.initialized) {
+        continue;
+      }
 
       // Snap immediately on initial measurement or viewport resize
       if (!ctrl.initialized || layoutChanged) {
@@ -714,7 +726,7 @@ export const GameBoard = memo(function GameBoard({
                     style={[
                       styles.foundationWatermark,
                       {
-                        color: theme.slotBorder,
+                        color: theme.textMuted,
                         fontSize: Math.round(metrics.cardWidth * 0.42),
                       },
                     ]}
@@ -753,7 +765,7 @@ export const GameBoard = memo(function GameBoard({
                     style={[
                       styles.kingWatermark,
                       {
-                        color: theme.slotBorder,
+                        color: theme.textMuted,
                         fontSize: Math.round(metrics.cardWidth * 0.34),
                       },
                     ]}
@@ -864,7 +876,7 @@ const styles = StyleSheet.create({
   },
   stockCountBadge: {
     position: 'absolute',
-    zIndex: 490,
+    zIndex: 900,
     backgroundColor: 'rgba(0,0,0,0.65)',
     borderRadius: 6,
     paddingHorizontal: 5,
@@ -881,10 +893,10 @@ const styles = StyleSheet.create({
   },
   foundationWatermark: {
     fontWeight: '700',
-    opacity: 0.7,
+    opacity: 0.42,
   },
   kingWatermark: {
     fontWeight: '800',
-    opacity: 0.55,
+    opacity: 0.36,
   },
 });

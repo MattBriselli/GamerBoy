@@ -38,7 +38,24 @@ const VALID_AD_EVENTS = new Set([
   'att_non_personalized',
   'banner_loaded',
   'banner_failed',
+  'banner_clicked',
   'sdk_failed',
+  'ump_consent_required',
+  'ump_consent_obtained',
+  'ump_blocked',
+]);
+const VALID_FEATURE_EVENTS = new Set([
+  'undo',
+  'hint',
+  'auto_complete',
+  'pause',
+  'share_seed',
+  'daily_open',
+  'leaderboard_open',
+  'handle_reroll',
+  'privacy_options',
+  'ad_error',
+  'js_error',
 ]);
 
 const BOT_UA_REGEX =
@@ -198,6 +215,8 @@ function buildAppTelemetryStmt(db, periods, ev, payloadIsOwner = false) {
   const appSlug = slugifyToken(ev.app || 'gb-solitaire', 32, 'gb-solitaire');
   const platform = normalizePlatform(ev.platform);
 
+  const isOwnerEvent = ev.isOwner === true || ev.isOwner === 1 || payloadIsOwner;
+
   if (
     type === 'dau_ping' ||
     type === 'wau_ping' ||
@@ -222,8 +241,7 @@ function buildAppTelemetryStmt(db, periods, ev, payloadIsOwner = false) {
         : periodType === 'week'
           ? weekBucket
           : monthBucket;
-    const isOwner =
-      ev.isOwner === true || ev.isOwner === 1 || payloadIsOwner ? 1 : 0;
+    const isOwner = isOwnerEvent ? 1 : 0;
     return db
       .prepare(
         `INSERT INTO active_user_pings (period_type, period_key, app_slug, platform, is_owner, count)
@@ -233,6 +251,9 @@ function buildAppTelemetryStmt(db, periods, ev, payloadIsOwner = false) {
       )
       .bind(periodType, periodKey, appSlug, platform, isOwner);
   }
+
+  // Drop owner-device gameplay/product telemetry so Matt's own sessions never skew product metrics
+  if (isOwnerEvent) return null;
 
   if (type === 'review_prompt') {
     const action = String(ev.action || '').trim().toLowerCase();
@@ -321,6 +342,21 @@ function buildAppTelemetryStmt(db, periods, ev, payloadIsOwner = false) {
            count = ad_events_daily.count + 1`
       )
       .bind(dayBucket, appSlug, platform, placement, event);
+  }
+
+  if (type === 'feature_event') {
+    const event = String(ev.event || '').trim().toLowerCase();
+    if (!VALID_FEATURE_EVENTS.has(event)) return null;
+    const appVersion = slugifyToken(ev.appVersion || 'unknown', 24, 'unknown');
+    const detail = slugifyToken(ev.detail || 'default', 48, 'default');
+    return db
+      .prepare(
+        `INSERT INTO feature_events_daily (day_bucket, app_slug, platform, app_version, event, detail, count)
+         VALUES (?, ?, ?, ?, ?, ?, 1)
+         ON CONFLICT(day_bucket, app_slug, platform, app_version, event, detail) DO UPDATE SET
+           count = feature_events_daily.count + 1`
+      )
+      .bind(dayBucket, appSlug, platform, appVersion, event, detail);
   }
 
   return null;
@@ -522,7 +558,9 @@ export default {
       `- **Category:** ${category}`,
       `- **Platform:** ${platform}`,
       ...(extra ? [`- **Context:** ${extra}`] : []),
-      ...(contact ? [`- **Reply Contact:** ${contact}`] : []),
+      ...(contact
+        ? ['- **Reply Contact:** Provided (stored privately in D1 — omitted from public issue)']
+        : []),
     ];
 
     const labels = ['user-feedback', category, appSlug];
@@ -562,6 +600,26 @@ export default {
     }
 
     const created = await ghRes.json();
+    if (contact && env?.DB) {
+      try {
+        await env.DB.prepare(
+          `INSERT INTO feedback_contacts (created_at, app_slug, category, platform, issue_number, contact, message_preview)
+           VALUES (?, ?, ?, ?, ?, ?, ?)`
+        )
+          .bind(
+            new Date().toISOString(),
+            appSlug,
+            category,
+            platform,
+            Number(created.number || 0),
+            contact,
+            firstLine
+          )
+          .run();
+      } catch (err) {
+        console.error(JSON.stringify({ event: 'feedback_contact_store_failed', error: String(err) }));
+      }
+    }
     await recordFeedbackOutcome(env, { appSlug, category, platform, outcome: 'submitted' });
     console.log(
       JSON.stringify({

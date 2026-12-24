@@ -9,6 +9,7 @@ export interface ReviewPromptModalProps {
   onRateApp: () => void;
   onSendFeedback: () => void;
   onDismiss: () => void;
+  onModalDismiss?: () => void;
 }
 
 export function ReviewPromptModal({
@@ -18,6 +19,7 @@ export function ReviewPromptModal({
   onRateApp,
   onSendFeedback,
   onDismiss,
+  onModalDismiss,
 }: ReviewPromptModalProps) {
   return (
     <Modal
@@ -25,6 +27,7 @@ export function ReviewPromptModal({
       transparent
       animationType="fade"
       onRequestClose={onDismiss}
+      onDismiss={onModalDismiss}
     >
       <View style={styles.backdrop}>
         <View
@@ -42,7 +45,7 @@ export function ReviewPromptModal({
           </Text>
           <Text style={[styles.subtitle, { color: theme.textSecondary }]}>
             You&apos;ve won {gamesWon} deals! A quick rating helps other players
-            discover an ad-free Solitaire — or tell Matt what to build next.
+            discover GB Solitaire — or tell Matt what to build next.
           </Text>
 
           <Pressable

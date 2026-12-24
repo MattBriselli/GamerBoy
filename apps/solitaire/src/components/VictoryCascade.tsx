@@ -137,6 +137,8 @@ export function VictoryCascade({ visible, theme }: VictoryCascadeProps) {
         return (
           <Animated.View
             key={p.card.id}
+            shouldRasterizeIOS
+            renderToHardwareTextureAndroid
             style={[
               styles.cardWrap,
               {

@@ -1,4 +1,5 @@
 import { Platform } from 'react-native';
+import { isOwnerDevice } from './activeUserPings';
 
 export const GAMERBOY_TELEMETRY_ENDPOINT =
   'https://gamerboy-feedback.mattbriselli.workers.dev/telemetry/app';
@@ -35,7 +36,24 @@ export type AdTelemetryEventName =
   | 'att_non_personalized'
   | 'banner_loaded'
   | 'banner_failed'
-  | 'sdk_failed';
+  | 'banner_clicked'
+  | 'sdk_failed'
+  | 'ump_consent_required'
+  | 'ump_consent_obtained'
+  | 'ump_blocked';
+
+export type FeatureTelemetryEventName =
+  | 'undo'
+  | 'hint'
+  | 'auto_complete'
+  | 'pause'
+  | 'share_seed'
+  | 'daily_open'
+  | 'leaderboard_open'
+  | 'handle_reroll'
+  | 'privacy_options'
+  | 'ad_error'
+  | 'js_error';
 
 export type GamerBoyTelemetryEvent =
   | {
@@ -78,10 +96,50 @@ export type GamerBoyTelemetryEvent =
       platform?: string;
       placement?: string;
       event: AdTelemetryEventName;
+    }
+  | {
+      type: 'feature_event';
+      app: string;
+      platform?: string;
+      appVersion?: string;
+      event: FeatureTelemetryEventName;
+      detail?: string;
     };
+
+let defaultAppVersion = 'unknown';
+
+export function setTelemetryAppVersion(version: string | undefined): void {
+  if (version && version.trim()) {
+    defaultAppVersion = version.trim().slice(0, 24);
+  }
+}
+
+export function isNonProductionWebHost(): boolean {
+  if (Platform.OS !== 'web' || typeof window === 'undefined') return false;
+  try {
+    const host = window.location?.hostname?.toLowerCase() ?? '';
+    const proto = window.location?.protocol ?? '';
+    if (
+      proto === 'file:' ||
+      host === 'localhost' ||
+      host === '127.0.0.1' ||
+      host === '::1' ||
+      host.endsWith('.local')
+    ) {
+      return true;
+    }
+    if (window.localStorage?.getItem('ignore_analytics') === '1') {
+      return true;
+    }
+  } catch {
+    // Ignore storage/location access errors
+  }
+  return false;
+}
 
 function shouldSkipTelemetry(): boolean {
   if (typeof fetch !== 'function') return true;
+  if (typeof __DEV__ !== 'undefined' && __DEV__) return true;
   if (typeof process !== 'undefined' && process.env?.NODE_ENV === 'test') {
     return true;
   }
@@ -92,12 +150,13 @@ function shouldSkipTelemetry(): boolean {
   ) {
     return true;
   }
+  if (isNonProductionWebHost()) return true;
   return false;
 }
 
 /**
  * Sends one or more strictly anonymous, daily-aggregated gameplay counters.
- * Contains zero user IDs, device IDs, or personal data; never blocks or throws.
+ * Excludes owner devices, dev builds, bots, and localhost; never blocks or throws.
  */
 export function sendGamerBoyTelemetry(
   input: GamerBoyTelemetryEvent | GamerBoyTelemetryEvent[]
@@ -110,16 +169,24 @@ export function sendGamerBoyTelemetry(
   const events = list.slice(0, 20).map((ev) => ({
     ...ev,
     platform: ev.platform ?? platform,
+    ...(ev.type === 'feature_event'
+      ? { appVersion: ev.appVersion ?? defaultAppVersion }
+      : {}),
   }));
 
-  const body = JSON.stringify(events.length === 1 ? events[0] : { events });
-  fetch(GAMERBOY_TELEMETRY_ENDPOINT, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body,
-  }).catch(() => {
-    // Non-blocking, offline-safe telemetry
-  });
+  void (async () => {
+    try {
+      if (await isOwnerDevice()) return;
+      const body = JSON.stringify(events.length === 1 ? events[0] : { events });
+      await fetch(GAMERBOY_TELEMETRY_ENDPOINT, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body,
+      });
+    } catch {
+      // Non-blocking, offline-safe telemetry
+    }
+  })();
 }
 
 export function trackReviewPrompt(app: string, action: ReviewPromptAction): void {
@@ -172,4 +239,19 @@ export function trackAdEvent(
   placement = 'default'
 ): void {
   sendGamerBoyTelemetry({ type: 'ad_event', app, placement, event });
+}
+
+export function trackFeatureEvent(
+  app: string,
+  event: FeatureTelemetryEventName,
+  detail = 'default',
+  appVersion?: string
+): void {
+  sendGamerBoyTelemetry({
+    type: 'feature_event',
+    app,
+    event,
+    detail,
+    appVersion,
+  });
 }

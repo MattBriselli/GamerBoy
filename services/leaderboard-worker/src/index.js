@@ -9,6 +9,58 @@ const VALID_PLAYER_ID_REGEX = /^[a-zA-Z0-9_-]{8,64}$/;
 const VALID_DAY_KEY_REGEX = /^\d{4}-\d{2}-\d{2}$/;
 const VALID_WEEK_KEY_REGEX = /^\d{4}-W\d{2}$/;
 const VALID_SORTS = new Set(['score', 'time', 'moves', 'streak']);
+const BOT_UA_REGEX =
+  /bot|crawl|spider|slurp|mediapartners-google|adsbot-google|apis-google|google-read-aloud|google-inspectiontool|google-extended|chatgpt-user|perplexity-user|claude-user|meta-externalagent|anthropic-ai|headlesschrome|playwright|puppeteer|lighthouse|gtmetrix|pingdom|uptimerobot/i;
+const LEADERBOARD_WRITE_MAX_PER_HOUR = 45;
+
+function isBotRequest(request) {
+  const ua = (request.headers.get('User-Agent') || '').trim();
+  if (!ua) return true;
+  return BOT_UA_REGEX.test(ua);
+}
+
+function utcHourBucket(now = new Date()) {
+  const d = new Date(now);
+  d.setUTCMinutes(0, 0, 0);
+  return d.toISOString().replace('.000Z', 'Z');
+}
+
+async function sha256Hex(input) {
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(input));
+  return Array.from(new Uint8Array(buf))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('')
+    .slice(0, 32);
+}
+
+async function checkWriteRateLimit(request, env, bucketPrefix) {
+  if (!env?.DB) return false;
+  try {
+    const ip = request.headers.get('CF-Connecting-IP') || '0.0.0.0';
+    const hourBucket = utcHourBucket();
+    const salt = env.IP_HASH_SALT || 'gamerboy-lb';
+    const ipHash = await sha256Hex(`${salt}:${bucketPrefix}:${hourBucket}:${ip}`);
+    const row = await env.DB.prepare(
+      `INSERT INTO leaderboard_rate_limits (hour_bucket, ip_hash, count)
+       VALUES (?, ?, 1)
+       ON CONFLICT(hour_bucket, ip_hash) DO UPDATE SET
+         count = leaderboard_rate_limits.count + 1
+       RETURNING count`
+    )
+      .bind(hourBucket, ipHash)
+      .first();
+    if (Number(row?.count || 0) === 1) {
+      const pruneCutoff = utcHourBucket(new Date(Date.now() - 24 * 3600_000));
+      env.DB.prepare(`DELETE FROM leaderboard_rate_limits WHERE hour_bucket < ?`)
+        .bind(pruneCutoff)
+        .run()
+        .catch(() => {});
+    }
+    return Number(row?.count || 0) > LEADERBOARD_WRITE_MAX_PER_HOUR;
+  } catch {
+    return false;
+  }
+}
 
 function jsonResponse(body, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -323,7 +375,14 @@ export default {
       const [me, badges] = await Promise.all([
         VALID_PLAYER_ID_REGEX.test(playerId)
           ? computePlayerRank(env.DB, game, period, periodKey, playerId, sort)
-          : Promise.resolve({ rank: null, totalPlayers: entries.length, entry: null }),
+          : env.DB.prepare(
+              `SELECT COUNT(*) AS total
+                 FROM leaderboard_scores
+                WHERE game = ? AND period_type = ? AND period_key = ?`
+            )
+              .bind(game, period, periodKey)
+              .first()
+              .then((r) => ({ rank: null, totalPlayers: Number(r?.total || entries.length), entry: null })),
         VALID_PLAYER_ID_REGEX.test(playerId)
           ? computePlayerChampionBadges(env.DB, game, playerId, todayKey, currentWeekKey)
           : Promise.resolve([]),
@@ -343,6 +402,12 @@ export default {
     }
 
     if (url.pathname === '/leaderboard/submit' && request.method === 'POST') {
+      if (isBotRequest(request)) {
+        return new Response(null, { status: 204, headers: CORS_HEADERS });
+      }
+      if (await checkWriteRateLimit(request, env, 'submit')) {
+        return jsonResponse({ ok: false, error: 'Too many submissions. Please try again later.' }, 429);
+      }
       let payload;
       try {
         const text = await request.text();
@@ -382,10 +447,8 @@ export default {
       const now = new Date();
       const todayKey = utcDayBucket(now);
       const weekKey = isoWeekBucket(now);
-      const dayKey =
-        typeof payload?.dayKey === 'string' && VALID_DAY_KEY_REGEX.test(payload.dayKey)
-          ? payload.dayKey
-          : todayKey;
+      // Always file under current UTC day to prevent past-date #1 badge exploits and local/UTC mismatches
+      const dayKey = todayKey;
       const nowIso = now.toISOString();
 
       await env.DB.prepare(
@@ -453,9 +516,17 @@ export default {
     }
 
     if (url.pathname === '/leaderboard/handle' && request.method === 'POST') {
+      if (isBotRequest(request)) {
+        return new Response(null, { status: 204, headers: CORS_HEADERS });
+      }
+      if (await checkWriteRateLimit(request, env, 'handle')) {
+        return jsonResponse({ ok: false, error: 'Too many handle updates. Please try again later.' }, 429);
+      }
       let payload;
       try {
-        payload = await request.json();
+        const text = await request.text();
+        if (text.length > 1024) return jsonResponse({ ok: false, error: 'Payload too large' }, 413);
+        payload = JSON.parse(text);
       } catch {
         return jsonResponse({ ok: false, error: 'Invalid JSON body' }, 400);
       }

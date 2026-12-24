@@ -197,7 +197,7 @@ export function drawOrRecycleStock(state: GameState): GameState {
   return {
     ...state,
     ...next,
-    history: [...state.history, prevSnapshot],
+    history: [...state.history.slice(-99), prevSnapshot],
   };
 }
 
@@ -254,7 +254,7 @@ export function executeMove(
     ...state,
     ...next,
     isWon: won,
-    history: [...state.history, prevSnapshot],
+    history: [...state.history.slice(-99), prevSnapshot],
   };
 }
 
@@ -420,7 +420,7 @@ export function findHint(state: GameState): HintSuggestion | null {
       description: 'Tap the Stock deck to draw more cards',
     };
   }
-  if (state.waste.length > 0) {
+  if (state.waste.length > 1) {
     return {
       from: { zone: 'stock' },
       description: 'Tap the empty Stock slot to recycle the Waste pile',
@@ -555,6 +555,6 @@ export function rescueShuffleStock(state: GameState): GameState {
   return {
     ...state,
     ...next,
-    history: [...state.history, prevSnapshot],
+    history: [...state.history.slice(-99), prevSnapshot],
   };
 }

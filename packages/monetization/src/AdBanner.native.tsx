@@ -1,7 +1,10 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { trackAdEvent } from '@gamerboy/core';
-import { AdBannerPreview as FallbackBanner, AdBannerProps } from './AdBannerPreview';
+import { trackAdEvent, trackFeatureEvent } from '@gamerboy/core';
+import {
+  AdBannerPreview as FallbackBanner,
+  AdBannerProps,
+} from './AdBannerPreview';
 import { resolveAdUnitId } from './config';
 import {
   ensureAdsInitialized,
@@ -11,6 +14,9 @@ import {
 
 export type { AdBannerProps };
 
+const MAX_BANNER_RETRIES = 3;
+const BANNER_RETRY_DELAY_MS = 30_000;
+
 export function AdBanner({
   config,
   theme,
@@ -18,26 +24,54 @@ export function AdBanner({
   placement = 'menu',
   compact = false,
 }: AdBannerProps) {
+  const configuredUnitId = __DEV__ ? 'dev' : resolveAdUnitId('banner', config);
+
   const [sdkState, setSdkState] = useState<{
     ready: boolean;
+    canRequestAds: boolean;
     personalized: boolean;
     gma: GmaModule | null;
     failed: boolean;
-  }>({ ready: false, personalized: false, gma: null, failed: false });
+  }>({
+    ready: false,
+    canRequestAds: false,
+    personalized: false,
+    gma: null,
+    failed: false,
+  });
+  const [retryCount, setRetryCount] = useState(0);
+  const [temporarilyHidden, setTemporarilyHidden] = useState(false);
+  const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
-    if (!isNativeAdMobAvailable) return;
+    return () => {
+      if (retryTimerRef.current) {
+        clearTimeout(retryTimerRef.current);
+        retryTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!isNativeAdMobAvailable || !configuredUnitId) return;
     let mounted = true;
     ensureAdsInitialized(appId)
-      .then(({ personalized, gma }) => {
+      .then(({ personalized, canRequestAds, gma }) => {
         if (mounted) {
-          setSdkState({ ready: true, personalized, gma, failed: false });
+          setSdkState({
+            ready: true,
+            canRequestAds,
+            personalized,
+            gma,
+            failed: false,
+          });
         }
       })
       .catch(() => {
         if (mounted) {
           setSdkState({
             ready: false,
+            canRequestAds: false,
             personalized: false,
             gma: null,
             failed: true,
@@ -47,7 +81,7 @@ export function AdBanner({
     return () => {
       mounted = false;
     };
-  }, [appId]);
+  }, [appId, configuredUnitId]);
 
   if (!isNativeAdMobAvailable || sdkState.failed) {
     if (__DEV__) {
@@ -58,7 +92,12 @@ export function AdBanner({
     return null;
   }
 
-  if (!sdkState.ready || !sdkState.gma) {
+  if (
+    !sdkState.ready ||
+    !sdkState.canRequestAds ||
+    !sdkState.gma ||
+    temporarilyHidden
+  ) {
     return null;
   }
 
@@ -79,6 +118,7 @@ export function AdBanner({
       ]}
     >
       <NativeBannerAd
+        key={`banner-${retryCount}`}
         unitId={unitId}
         size={BannerAdSize.ANCHORED_ADAPTIVE_BANNER}
         requestOptions={{
@@ -89,11 +129,29 @@ export function AdBanner({
             trackAdEvent(appId, 'banner_loaded', placement);
           }
         }}
-        onAdFailedToLoad={() => {
+        onAdClicked={() => {
+          if (!__DEV__) {
+            trackAdEvent(appId, 'banner_clicked', placement);
+          }
+        }}
+        onAdFailedToLoad={(error) => {
           if (!__DEV__) {
             trackAdEvent(appId, 'banner_failed', placement);
+            const rawCode =
+              (error as { code?: string | number } | undefined)?.code ??
+              error?.message ??
+              'unknown';
+            trackFeatureEvent(appId, 'ad_error', String(rawCode).slice(0, 48));
           }
-          setSdkState((prev) => ({ ...prev, failed: true }));
+          // Collapse cleanly and retry after a backoff so offline/no-fill sessions recover
+          setTemporarilyHidden(true);
+          if (retryCount < MAX_BANNER_RETRIES) {
+            if (retryTimerRef.current) clearTimeout(retryTimerRef.current);
+            retryTimerRef.current = setTimeout(() => {
+              setRetryCount((c) => c + 1);
+              setTemporarilyHidden(false);
+            }, BANNER_RETRY_DELAY_MS * (retryCount + 1));
+          }
         }}
       />
     </View>

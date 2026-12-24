@@ -139,7 +139,11 @@ function ToolbarButton({
       accessibilityLabel={label}
     >
       <Text style={[styles.actionIcon, { color: theme.textPrimary }]}>{icon}</Text>
-      <Text style={[styles.actionLabel, { color: theme.textSecondary }]}>
+      <Text
+        style={[styles.actionLabel, { color: theme.textSecondary }]}
+        numberOfLines={1}
+        maxFontSizeMultiplier={1.15}
+      >
         {label}
       </Text>
     </Pressable>
@@ -149,10 +153,16 @@ function ToolbarButton({
 const styles = StyleSheet.create({
   wrapper: {
     width: '100%',
+    position: 'relative',
+    zIndex: 20,
   },
   floatingCtaRow: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: '100%',
     alignItems: 'center',
-    paddingBottom: 8,
+    paddingBottom: 10,
     paddingHorizontal: 16,
   },
   autoCompleteBtn: {

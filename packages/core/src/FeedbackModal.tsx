@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -45,8 +45,11 @@ export function FeedbackModal({
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [sent, setSent] = useState(false);
+  const sessionRef = useRef(0);
 
   const handleClose = () => {
+    sessionRef.current += 1;
+    setSubmitting(false);
     setErrorMsg(null);
     if (sent) {
       setMessage('');
@@ -63,6 +66,7 @@ export function FeedbackModal({
       return;
     }
 
+    const activeSession = sessionRef.current;
     setSubmitting(true);
     setErrorMsg(null);
     const result = await submitFeedback({
@@ -73,6 +77,7 @@ export function FeedbackModal({
       contact: contact.trim() || undefined,
       extra: extraContext,
     });
+    if (activeSession !== sessionRef.current) return;
     setSubmitting(false);
 
     if (!result.ok) {
@@ -98,7 +103,11 @@ export function FeedbackModal({
       >
         <SafeAreaView
           style={styles.safeArea}
-          edges={['top', 'left', 'right', 'bottom']}
+          edges={
+            Platform.OS === 'ios'
+              ? ['left', 'right', 'bottom']
+              : ['top', 'left', 'right', 'bottom']
+          }
         >
           {/* Header */}
           <View
@@ -125,7 +134,8 @@ export function FeedbackModal({
 
           <KeyboardAvoidingView
             style={styles.flex}
-            behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+            behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+            keyboardVerticalOffset={Platform.OS === 'ios' ? 56 : 0}
           >
             <ScrollView
               contentContainerStyle={styles.scrollContent}
@@ -278,7 +288,9 @@ export function FeedbackModal({
                   />
 
                   {errorMsg && (
-                    <Text style={styles.errorText}>{errorMsg}</Text>
+                    <Text style={[styles.errorText, { color: theme.cardRed }]}>
+                      {errorMsg}
+                    </Text>
                   )}
 
                   <Pressable
