@@ -91,9 +91,12 @@
       <li>Learn more about how Google uses data at <a href="https://policies.google.com/technologies/partner-sites" target="_blank" rel="noopener">Google Privacy &amp; Terms</a>.</li>
     </ul>
 
-    <h2>4. Zero-ID Aggregate Active User &amp; Feature Counters</h2>
+    <h2>4. Zero-ID Aggregate Active User &amp; Feature Counters (and Website Analytics)</h2>
     <p>
       To measure overall app health, active player counts (DAU/WAU/MAU), and which modes, settings, or features players use most, GB Solitaire sends strictly anonymous, aggregated counter increments (for example, "+1 Draw 3 win", "+1 daily active ping", or "+1 4-Color Deck enabled") to our first-party Cloudflare Worker. These counters contain <strong>no user IDs, no device IDs, no IP addresses, and no personal information</strong>, and cannot be linked back to you or your device.
+    </p>
+    <p>
+      Separately, our marketing and support website (<em>mattbriselli.github.io/GamerBoy</em>) uses <strong>Google Analytics 4</strong> to measure aggregate website traffic, referrers, and App Store link clicks. Google Analytics is used on the website only and is <strong>not</strong> included inside the GB Solitaire mobile app.
     </p>
 
     <h2>5. Optional Player Feedback</h2>
@@ -113,5 +116,43 @@
       <a href="./index.html">Support Page</a>.
     </p>
   </div>
+  <script>
+    (() => {
+      const GA4_MEASUREMENT_ID = 'G-Y4EW7FHCSJ';
+      let ignored = false;
+      try {
+        const u = new URL(window.location.href);
+        const p = u.searchParams.get('ignore_analytics');
+        if (p === '1' || p === '0') {
+          if (p === '1') localStorage.setItem('ignore_analytics', '1');
+          else localStorage.removeItem('ignore_analytics');
+          u.searchParams.delete('ignore_analytics');
+          window.history.replaceState(null, '', u.pathname + u.search + u.hash);
+        }
+        ignored = localStorage.getItem('ignore_analytics') === '1';
+      } catch {}
+      const host = (window.location.hostname || '').toLowerCase();
+      const disabled =
+        ignored ||
+        (typeof navigator !== 'undefined' && navigator.webdriver === true) ||
+        window.location.protocol === 'file:' ||
+        host === 'localhost' ||
+        host === '127.0.0.1' ||
+        host === '::1' ||
+        host.endsWith('.local');
+      if (disabled) {
+        window[`ga-disable-${GA4_MEASUREMENT_ID}`] = true;
+        return;
+      }
+      window.dataLayer = window.dataLayer || [];
+      window.gtag = function gtag() { window.dataLayer.push(arguments); };
+      window.gtag('js', new Date());
+      window.gtag('config', GA4_MEASUREMENT_ID);
+      const s = document.createElement('script');
+      s.async = true;
+      s.src = `https://www.googletagmanager.com/gtag/js?id=${encodeURIComponent(GA4_MEASUREMENT_ID)}`;
+      document.head.appendChild(s);
+    })();
+  </script>
 </body>
 </html>
