@@ -13,6 +13,10 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import {
   ChampionBadgeId,
   FeedbackModal,
+  flushPendingFeedback,
+  flushPendingGamerBoyTelemetry,
+  flushPendingHandleSync,
+  flushPendingLeaderboardScores,
   formatLocalDate,
   type GamerBoyTelemetryEvent,
   loadOrCreatePlayerIdentity,
@@ -247,7 +251,25 @@ export default function App() {
     });
   }, [commitStats]);
 
-  // Zero-ID active user pings, midnight date refresh, immediate background flush & gamerboy://owner deep link
+  const syncOfflineQueues = useCallback(() => {
+    const epochAtSync = statsEpochRef.current;
+    void sendGamerBoyActiveUserPings('gb-solitaire');
+    void flushPendingGamerBoyTelemetry();
+    void flushPendingFeedback();
+    void flushPendingHandleSync()
+      .then(() =>
+        flushPendingLeaderboardScores({
+          latestHandle: identityRef.current?.handle,
+        })
+      )
+      .then((res) => {
+        if (res.badges.length > 0) {
+          mergeChampionBadges(res.badges, epochAtSync);
+        }
+      });
+  }, [mergeChampionBadges]);
+
+  // Zero-ID active user pings, offline queue sync, midnight date refresh, immediate background flush & gamerboy://owner deep link
   useEffect(() => {
     let active = true;
 
@@ -274,7 +296,7 @@ export default function App() {
       } catch {
         // Ignore linking errors
       }
-      void sendGamerBoyActiveUserPings('gb-solitaire');
+      syncOfflineQueues();
     })();
 
     const linkSub = Linking.addEventListener('url', ({ url }) => {
@@ -285,7 +307,7 @@ export default function App() {
       if (nextState === 'active') {
         const freshToday = formatLocalDate();
         setTodayStr((prev) => (prev === freshToday ? prev : freshToday));
-        void sendGamerBoyActiveUserPings('gb-solitaire');
+        syncOfflineQueues();
       } else if (hydrationSucceededRef.current) {
         // Flush active game immediately before iOS suspends JS timers
         void saveActiveGame(activeGameRef.current);
@@ -297,7 +319,7 @@ export default function App() {
       linkSub.remove();
       appStateSub.remove();
     };
-  }, []);
+  }, [syncOfflineQueues]);
 
   // Hydrate persisted state on cold boot
   useEffect(() => {

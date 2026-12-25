@@ -1,8 +1,14 @@
 import { Platform } from 'react-native';
 import { isOwnerDevice } from './activeUserPings';
+import { loadRawJson, saveJson } from './storage';
 
 export const GAMERBOY_TELEMETRY_ENDPOINT =
   'https://gamerboy-feedback.mattbriselli.workers.dev/telemetry/app';
+
+const PENDING_TELEMETRY_KEY = '@gamerboy_pending_telemetry_v1';
+const MAX_PENDING_TELEMETRY = 50;
+const TELEMETRY_BATCH_SIZE = 20;
+const TELEMETRY_TIMEOUT_MS = 8_000;
 
 export type ReviewPromptAction =
   | 'shown'
@@ -156,9 +162,122 @@ function shouldSkipTelemetry(): boolean {
   return false;
 }
 
+let telemetryQueueChain: Promise<void> = Promise.resolve();
+let inFlightTelemetryFlush: Promise<number> | null = null;
+
+async function postTelemetryBatch(
+  events: GamerBoyTelemetryEvent[]
+): Promise<'ok' | 'permanent_error' | 'retryable_error'> {
+  const controller =
+    typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = controller
+    ? setTimeout(() => controller.abort(), TELEMETRY_TIMEOUT_MS)
+    : null;
+  try {
+    const body = JSON.stringify(events.length === 1 ? events[0] : { events });
+    const res = await fetch(GAMERBOY_TELEMETRY_ENDPOINT, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body,
+      ...(controller ? { signal: controller.signal } : {}),
+    });
+    if (res.ok) return 'ok';
+    if (res.status === 429 || res.status >= 500) return 'retryable_error';
+    return 'permanent_error';
+  } catch {
+    return 'retryable_error';
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+function enqueueTelemetryEvents(events: GamerBoyTelemetryEvent[]): Promise<void> {
+  telemetryQueueChain = telemetryQueueChain
+    .then(async () => {
+      const existing =
+        (await loadRawJson<GamerBoyTelemetryEvent[]>(PENDING_TELEMETRY_KEY)) ??
+        [];
+      const list = Array.isArray(existing) ? existing : [];
+      const next = [...list, ...events].slice(-MAX_PENDING_TELEMETRY);
+      await saveJson(PENDING_TELEMETRY_KEY, next);
+    })
+    .catch(() => {
+      // Non-fatal storage error
+    });
+  return telemetryQueueChain;
+}
+
+/**
+ * Flushes any gameplay/feature telemetry events buffered while offline.
+ * Sends in batches of up to 20 events and stops cleanly if still offline.
+ */
+export async function flushPendingGamerBoyTelemetry(): Promise<number> {
+  if (shouldSkipTelemetry()) return 0;
+  if (inFlightTelemetryFlush) return inFlightTelemetryFlush;
+
+  inFlightTelemetryFlush = (async () => {
+    try {
+      if (await isOwnerDevice()) {
+        await saveJson(PENDING_TELEMETRY_KEY, null);
+        return 0;
+      }
+
+      // Wait for any in-progress queue writes to finish before draining
+      await telemetryQueueChain;
+
+      const existing =
+        (await loadRawJson<GamerBoyTelemetryEvent[]>(PENDING_TELEMETRY_KEY)) ??
+        [];
+      if (!Array.isArray(existing) || existing.length === 0) return 0;
+
+      let flushed = 0;
+      let offset = 0;
+
+      while (offset < existing.length) {
+        const batch = existing.slice(offset, offset + TELEMETRY_BATCH_SIZE);
+        const outcome = await postTelemetryBatch(batch);
+        if (outcome === 'ok') {
+          flushed += batch.length;
+          offset += batch.length;
+        } else if (outcome === 'permanent_error') {
+          // Drop invalid batch so it never blocks subsequent events
+          offset += batch.length;
+        } else {
+          break;
+        }
+      }
+
+      // Re-read storage in case new events were queued while flushing
+      await telemetryQueueChain;
+      const latest =
+        (await loadRawJson<GamerBoyTelemetryEvent[]>(PENDING_TELEMETRY_KEY)) ??
+        [];
+      const newlyAdded = Array.isArray(latest)
+        ? latest.slice(existing.length)
+        : [];
+      const remaining = [...existing.slice(offset), ...newlyAdded].slice(
+        -MAX_PENDING_TELEMETRY
+      );
+      await saveJson(
+        PENDING_TELEMETRY_KEY,
+        remaining.length > 0 ? remaining : null
+      );
+
+      return flushed;
+    } catch {
+      return 0;
+    } finally {
+      inFlightTelemetryFlush = null;
+    }
+  })();
+
+  return inFlightTelemetryFlush;
+}
+
 /**
  * Sends one or more strictly anonymous, daily-aggregated gameplay counters.
- * Excludes owner devices, dev builds, bots, and localhost; never blocks or throws.
+ * Excludes owner devices, dev builds, bots, and localhost; buffers offline
+ * events in local storage so flight/offline sessions sync once back online.
  */
 export function sendGamerBoyTelemetry(
   input: GamerBoyTelemetryEvent | GamerBoyTelemetryEvent[]
@@ -168,7 +287,7 @@ export function sendGamerBoyTelemetry(
   if (list.length === 0) return;
 
   const platform = Platform.OS;
-  const events = list.slice(0, 20).map((ev) => ({
+  const events = list.slice(0, TELEMETRY_BATCH_SIZE).map((ev) => ({
     ...ev,
     platform: ev.platform ?? platform,
     ...(ev.type === 'feature_event'
@@ -179,12 +298,12 @@ export function sendGamerBoyTelemetry(
   void (async () => {
     try {
       if (await isOwnerDevice()) return;
-      const body = JSON.stringify(events.length === 1 ? events[0] : { events });
-      await fetch(GAMERBOY_TELEMETRY_ENDPOINT, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body,
-      });
+      const outcome = await postTelemetryBatch(events);
+      if (outcome === 'ok') {
+        void flushPendingGamerBoyTelemetry();
+      } else if (outcome === 'retryable_error') {
+        await enqueueTelemetryEvents(events);
+      }
     } catch {
       // Non-blocking, offline-safe telemetry
     }

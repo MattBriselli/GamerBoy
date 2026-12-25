@@ -45,6 +45,7 @@ export function FeedbackModal({
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [sent, setSent] = useState(false);
+  const [sentQueued, setSentQueued] = useState(false);
   const sessionRef = useRef(0);
 
   const handleClose = () => {
@@ -55,6 +56,7 @@ export function FeedbackModal({
       setMessage('');
       setContact('');
       setSent(false);
+      setSentQueued(false);
     }
     onClose();
   };
@@ -85,6 +87,7 @@ export function FeedbackModal({
       return;
     }
 
+    setSentQueued(Boolean(result.queued));
     setSent(true);
   };
 
@@ -152,17 +155,20 @@ export function FeedbackModal({
                     },
                   ]}
                 >
-                  <Text style={styles.sentEmoji}>🎉</Text>
+                  <Text style={styles.sentEmoji}>
+                    {sentQueued ? '📥' : '🎉'}
+                  </Text>
                   <Text
                     style={[styles.sentTitle, { color: theme.textPrimary }]}
                   >
-                    Feedback Sent!
+                    {sentQueued ? 'Saved for Later' : 'Feedback Sent!'}
                   </Text>
                   <Text
                     style={[styles.sentSub, { color: theme.textSecondary }]}
                   >
-                    Thanks for helping make {appName} better. Your note went
-                    straight into Matt&apos;s tracker.
+                    {sentQueued
+                      ? `You're offline right now, so we saved your note on this device. It will send automatically the next time you're back online.`
+                      : `Thanks for helping make ${appName} better. Your note went straight into Matt's tracker.`}
                   </Text>
                   <Pressable
                     onPress={handleClose}

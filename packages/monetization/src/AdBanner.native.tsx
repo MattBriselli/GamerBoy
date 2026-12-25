@@ -1,5 +1,5 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { AppState, StyleSheet, View } from 'react-native';
 import { trackAdEvent, trackFeatureEvent } from '@gamerboy/core';
 import {
   AdBannerPreview as FallbackBanner,
@@ -23,6 +23,7 @@ export function AdBanner({
   appId = 'gb-solitaire',
   placement = 'menu',
   compact = false,
+  retryTrigger,
 }: AdBannerProps) {
   const configuredUnitId = __DEV__ ? 'dev' : resolveAdUnitId('banner', config);
 
@@ -40,17 +41,60 @@ export function AdBanner({
     failed: false,
   });
   const [retryCount, setRetryCount] = useState(0);
+  const [recoveryEpoch, setRecoveryEpoch] = useState(0);
   const [temporarilyHidden, setTemporarilyHidden] = useState(false);
+
   const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const sdkFailedRef = useRef(false);
+  const temporarilyHiddenRef = useRef(false);
+  const prevRetryTriggerRef = useRef<string | number | undefined>(retryTrigger);
+
+  useEffect(() => {
+    sdkFailedRef.current = sdkState.failed;
+  }, [sdkState.failed]);
+
+  useEffect(() => {
+    temporarilyHiddenRef.current = temporarilyHidden;
+  }, [temporarilyHidden]);
+
+  const clearRetryTimer = useCallback(() => {
+    if (retryTimerRef.current) {
+      clearTimeout(retryTimerRef.current);
+      retryTimerRef.current = null;
+    }
+  }, []);
+
+  const triggerOfflineRecovery = useCallback(() => {
+    if (!sdkFailedRef.current && !temporarilyHiddenRef.current) return;
+    clearRetryTimer();
+    setRetryCount(0);
+    setTemporarilyHidden(false);
+    setRecoveryEpoch((e) => e + 1);
+  }, [clearRetryTimer]);
 
   useEffect(() => {
     return () => {
-      if (retryTimerRef.current) {
-        clearTimeout(retryTimerRef.current);
-        retryTimerRef.current = null;
-      }
+      clearRetryTimer();
     };
-  }, []);
+  }, [clearRetryTimer]);
+
+  // Recover collapsed/failed banners immediately when returning to the foreground
+  useEffect(() => {
+    if (!isNativeAdMobAvailable || !configuredUnitId) return;
+    const sub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') {
+        triggerOfflineRecovery();
+      }
+    });
+    return () => sub.remove();
+  }, [configuredUnitId, triggerOfflineRecovery]);
+
+  // Recover collapsed/failed banners when starting a new deal (without thrashing a loaded ad)
+  useEffect(() => {
+    if (prevRetryTriggerRef.current === retryTrigger) return;
+    prevRetryTriggerRef.current = retryTrigger;
+    triggerOfflineRecovery();
+  }, [retryTrigger, triggerOfflineRecovery]);
 
   useEffect(() => {
     if (!isNativeAdMobAvailable || !configuredUnitId) return;
@@ -81,7 +125,7 @@ export function AdBanner({
     return () => {
       mounted = false;
     };
-  }, [appId, configuredUnitId]);
+  }, [appId, configuredUnitId, recoveryEpoch]);
 
   if (!isNativeAdMobAvailable || sdkState.failed) {
     if (__DEV__) {
@@ -118,13 +162,14 @@ export function AdBanner({
       ]}
     >
       <NativeBannerAd
-        key={`banner-${retryCount}`}
+        key={`banner-${recoveryEpoch}-${retryCount}`}
         unitId={unitId}
         size={BannerAdSize.ANCHORED_ADAPTIVE_BANNER}
         requestOptions={{
           requestNonPersonalizedAdsOnly: !sdkState.personalized,
         }}
         onAdLoaded={() => {
+          setRetryCount(0);
           if (!__DEV__) {
             trackAdEvent(appId, 'banner_loaded', placement);
           }
@@ -146,7 +191,7 @@ export function AdBanner({
           // Collapse cleanly and retry after a backoff so offline/no-fill sessions recover
           setTemporarilyHidden(true);
           if (retryCount < MAX_BANNER_RETRIES) {
-            if (retryTimerRef.current) clearTimeout(retryTimerRef.current);
+            clearRetryTimer();
             retryTimerRef.current = setTimeout(() => {
               setRetryCount((c) => c + 1);
               setTemporarilyHidden(false);

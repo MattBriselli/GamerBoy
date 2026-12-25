@@ -503,7 +503,14 @@ export function GameScreen({
         />
 
         <SafeAreaView edges={['bottom']} style={{ backgroundColor: theme.surface }}>
-          <AdBanner config={SOLITAIRE_AD_UNITS} theme={theme} appId="gb-solitaire" placement="game" compact />
+          <AdBanner
+            config={SOLITAIRE_AD_UNITS}
+            theme={theme}
+            appId="gb-solitaire"
+            placement="game"
+            compact
+            retryTrigger={game.seed}
+          />
         </SafeAreaView>
       </SafeAreaView>
 

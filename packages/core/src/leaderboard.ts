@@ -1,12 +1,64 @@
 import { Platform } from 'react-native';
 import { isOwnerDevice } from './activeUserPings';
+import { loadRawJson, saveJson } from './storage';
 import { isNonProductionWebHost } from './telemetry';
 
 export const DEFAULT_LEADERBOARD_BASE_URL =
   'https://gamerboy-leaderboards.mattbriselli.workers.dev';
 
+const LEADERBOARD_CACHE_PREFIX = '@gamerboy_leaderboard_cache_v1';
+const PENDING_SCORES_KEY = '@gamerboy_pending_scores_v1';
+const PENDING_HANDLE_SYNC_KEY = '@gamerboy_pending_handle_sync_v1';
+const MAX_PENDING_SCORES = 25;
+const REQUEST_TIMEOUT_MS = 8_000;
+
 export type LeaderboardPeriod = 'daily' | 'weekly';
 export type LeaderboardSort = 'score' | 'time' | 'moves' | 'streak';
+
+export interface CachedLeaderboardSnapshot {
+  data: LeaderboardResponse;
+  cachedAt: string;
+}
+
+interface PendingScoreEntry {
+  payload: SubmitScorePayload;
+  queuedAt: string;
+}
+
+interface PendingHandleSync {
+  playerId: string;
+  handle: string;
+  queuedAt: string;
+}
+
+function leaderboardCacheKey(
+  game: string,
+  period: LeaderboardPeriod,
+  sort: LeaderboardSort
+): string {
+  return `${LEADERBOARD_CACHE_PREFIX}:${game}:${period}:${sort}`;
+}
+
+async function fetchWithTimeout(
+  url: string,
+  init: RequestInit,
+  timeoutMs = REQUEST_TIMEOUT_MS
+): Promise<Response> {
+  if (typeof AbortController === 'undefined') {
+    return fetch(url, init);
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function isRetryableStatus(status: number): boolean {
+  return status === 429 || status >= 500;
+}
 
 export type ChampionBadgeId =
   | 'daily_1'
@@ -122,6 +174,27 @@ export interface SubmitScoreResult {
   error?: string;
 }
 
+export async function loadCachedLeaderboard(params: {
+  game: string;
+  period: LeaderboardPeriod;
+  sort?: LeaderboardSort;
+}): Promise<CachedLeaderboardSnapshot | null> {
+  const sort = params.sort ?? 'score';
+  const snapshot = await loadRawJson<CachedLeaderboardSnapshot>(
+    leaderboardCacheKey(params.game, params.period, sort)
+  );
+  if (
+    snapshot &&
+    snapshot.data &&
+    snapshot.data.ok &&
+    Array.isArray(snapshot.data.entries) &&
+    typeof snapshot.cachedAt === 'string'
+  ) {
+    return snapshot;
+  }
+  return null;
+}
+
 export async function fetchLeaderboard(params: {
   game: string;
   period: LeaderboardPeriod;
@@ -131,6 +204,7 @@ export async function fetchLeaderboard(params: {
   baseUrl?: string;
 }): Promise<LeaderboardResponse | null> {
   const baseUrl = params.baseUrl || DEFAULT_LEADERBOARD_BASE_URL;
+  const sort = params.sort ?? 'score';
   const search = new URLSearchParams({
     game: params.game,
     period: params.period,
@@ -140,13 +214,22 @@ export async function fetchLeaderboard(params: {
   if (params.key) search.set('key', params.key);
 
   try {
-    const res = await fetch(`${baseUrl}/leaderboard?${search.toString()}`, {
+    const res = await fetchWithTimeout(`${baseUrl}/leaderboard?${search.toString()}`, {
       method: 'GET',
       headers: { Accept: 'application/json' },
     });
     if (!res.ok) return null;
     const data = (await res.json()) as LeaderboardResponse;
-    return data?.ok ? data : null;
+    if (!data?.ok) return null;
+
+    // Cache latest live snapshot for offline viewing (only default current period queries)
+    if (!params.key) {
+      void saveJson<CachedLeaderboardSnapshot>(
+        leaderboardCacheKey(params.game, params.period, sort),
+        { data, cachedAt: new Date().toISOString() }
+      );
+    }
+    return data;
   } catch {
     return null;
   }
@@ -169,14 +252,16 @@ function shouldSkipLeaderboardWrite(): boolean {
   return false;
 }
 
-export async function submitLeaderboardScore(
+async function postScoreSubmission(
   payload: SubmitScorePayload,
-  baseUrl: string = DEFAULT_LEADERBOARD_BASE_URL
-): Promise<SubmitScoreResult | null> {
-  if (shouldSkipLeaderboardWrite()) return null;
-  if (await isOwnerDevice()) return null;
+  baseUrl: string
+): Promise<
+  | { kind: 'ok'; data: SubmitScoreResult }
+  | { kind: 'permanent_error' }
+  | { kind: 'retryable_error' }
+> {
   try {
-    const res = await fetch(`${baseUrl}/leaderboard/submit`, {
+    const res = await fetchWithTimeout(`${baseUrl}/leaderboard/submit`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -184,20 +269,169 @@ export async function submitLeaderboardScore(
       },
       body: JSON.stringify(payload),
     });
-    const data = (await res.json()) as SubmitScoreResult;
-    return data?.ok ? data : null;
+    if (res.ok) {
+      const data = (await res.json().catch(() => null)) as SubmitScoreResult | null;
+      if (data?.ok) {
+        return { kind: 'ok', data };
+      }
+      return { kind: 'permanent_error' };
+    }
+    return isRetryableStatus(res.status)
+      ? { kind: 'retryable_error' }
+      : { kind: 'permanent_error' };
   } catch {
-    return null;
+    return { kind: 'retryable_error' };
   }
 }
 
-export async function syncPlayerHandle(
+let scoreQueueChain: Promise<void> = Promise.resolve();
+let inFlightScoreFlush: Promise<{
+  flushed: number;
+  remaining: number;
+  badges: ChampionBadgeId[];
+}> | null = null;
+
+function enqueuePendingScore(payload: SubmitScorePayload): Promise<void> {
+  scoreQueueChain = scoreQueueChain
+    .then(async () => {
+      const existing =
+        (await loadRawJson<PendingScoreEntry[]>(PENDING_SCORES_KEY)) ?? [];
+      const list = Array.isArray(existing) ? existing : [];
+      const next = [
+        ...list,
+        { payload, queuedAt: new Date().toISOString() },
+      ].slice(-MAX_PENDING_SCORES);
+      await saveJson(PENDING_SCORES_KEY, next);
+    })
+    .catch(() => {
+      // Non-fatal storage error
+    });
+  return scoreQueueChain;
+}
+
+export async function getPendingLeaderboardScoreCount(): Promise<number> {
+  await scoreQueueChain;
+  const existing =
+    (await loadRawJson<PendingScoreEntry[]>(PENDING_SCORES_KEY)) ?? [];
+  return Array.isArray(existing) ? existing.length : 0;
+}
+
+export async function flushPendingLeaderboardScores(options?: {
+  baseUrl?: string;
+  latestHandle?: string;
+}): Promise<{
+  flushed: number;
+  remaining: number;
+  badges: ChampionBadgeId[];
+}> {
+  if (shouldSkipLeaderboardWrite()) {
+    return { flushed: 0, remaining: 0, badges: [] };
+  }
+  if (inFlightScoreFlush) return inFlightScoreFlush;
+
+  const baseUrl = options?.baseUrl || DEFAULT_LEADERBOARD_BASE_URL;
+  const latestHandle = options?.latestHandle;
+
+  inFlightScoreFlush = (async () => {
+    try {
+      if (await isOwnerDevice()) {
+        await saveJson(PENDING_SCORES_KEY, null);
+        return { flushed: 0, remaining: 0, badges: [] };
+      }
+
+      await scoreQueueChain;
+      const existing =
+        (await loadRawJson<PendingScoreEntry[]>(PENDING_SCORES_KEY)) ?? [];
+      if (!Array.isArray(existing) || existing.length === 0) {
+        return { flushed: 0, remaining: 0, badges: [] };
+      }
+
+      let flushed = 0;
+      let offset = 0;
+      const badgeSet = new Set<ChampionBadgeId>();
+
+      for (let i = 0; i < existing.length; i++) {
+        const entry = existing[i];
+        if (!entry || !entry.payload) {
+          offset = i + 1;
+          continue;
+        }
+        const payload = latestHandle
+          ? { ...entry.payload, handle: latestHandle }
+          : entry.payload;
+        const outcome = await postScoreSubmission(payload, baseUrl);
+        if (outcome.kind === 'ok') {
+          flushed += 1;
+          offset = i + 1;
+          for (const b of outcome.data.badges ?? []) {
+            badgeSet.add(b);
+          }
+        } else if (outcome.kind === 'permanent_error') {
+          offset = i + 1;
+        } else {
+          break;
+        }
+      }
+
+      await scoreQueueChain;
+      const latest =
+        (await loadRawJson<PendingScoreEntry[]>(PENDING_SCORES_KEY)) ?? [];
+      const newlyAdded = Array.isArray(latest)
+        ? latest.slice(existing.length)
+        : [];
+      const remaining = [...existing.slice(offset), ...newlyAdded].slice(
+        -MAX_PENDING_SCORES
+      );
+      await saveJson(
+        PENDING_SCORES_KEY,
+        remaining.length > 0 ? remaining : null
+      );
+
+      return {
+        flushed,
+        remaining: remaining.length,
+        badges: Array.from(badgeSet),
+      };
+    } catch {
+      return { flushed: 0, remaining: 0, badges: [] };
+    } finally {
+      inFlightScoreFlush = null;
+    }
+  })();
+
+  return inFlightScoreFlush;
+}
+
+export async function submitLeaderboardScore(
+  payload: SubmitScorePayload,
+  baseUrl: string = DEFAULT_LEADERBOARD_BASE_URL
+): Promise<SubmitScoreResult | null> {
+  if (shouldSkipLeaderboardWrite()) return null;
+  if (await isOwnerDevice()) return null;
+
+  const outcome = await postScoreSubmission(payload, baseUrl);
+  if (outcome.kind === 'ok') {
+    // Also drain any earlier offline wins now that connectivity is confirmed
+    void flushPendingLeaderboardScores({
+      baseUrl,
+      latestHandle: payload.handle,
+    });
+    return outcome.data;
+  }
+
+  if (outcome.kind === 'retryable_error') {
+    await enqueuePendingScore(payload);
+  }
+  return null;
+}
+
+async function postHandleSync(
   playerId: string,
   handle: string,
-  baseUrl: string = DEFAULT_LEADERBOARD_BASE_URL
-): Promise<boolean> {
+  baseUrl: string
+): Promise<'ok' | 'permanent_error' | 'retryable_error'> {
   try {
-    const res = await fetch(`${baseUrl}/leaderboard/handle`, {
+    const res = await fetchWithTimeout(`${baseUrl}/leaderboard/handle`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -205,8 +439,81 @@ export async function syncPlayerHandle(
       },
       body: JSON.stringify({ playerId, handle }),
     });
-    return res.ok;
+    if (res.ok) return 'ok';
+    return isRetryableStatus(res.status) ? 'retryable_error' : 'permanent_error';
   } catch {
-    return false;
+    return 'retryable_error';
   }
+}
+
+let inFlightHandleFlush: Promise<boolean> | null = null;
+
+export async function flushPendingHandleSync(
+  baseUrl: string = DEFAULT_LEADERBOARD_BASE_URL
+): Promise<boolean> {
+  if (typeof fetch !== 'function') return false;
+  if (inFlightHandleFlush) return inFlightHandleFlush;
+
+  inFlightHandleFlush = (async () => {
+    try {
+      const pending = await loadRawJson<PendingHandleSync>(
+        PENDING_HANDLE_SYNC_KEY
+      );
+      if (!pending || !pending.playerId || !pending.handle) return true;
+
+      const outcome = await postHandleSync(
+        pending.playerId,
+        pending.handle,
+        baseUrl
+      );
+      if (outcome === 'ok' || outcome === 'permanent_error') {
+        // Only clear if another reroll hasn't overwritten it while in flight
+        const current = await loadRawJson<PendingHandleSync>(
+          PENDING_HANDLE_SYNC_KEY
+        );
+        if (
+          current &&
+          current.playerId === pending.playerId &&
+          current.handle === pending.handle
+        ) {
+          await saveJson(PENDING_HANDLE_SYNC_KEY, null);
+        }
+        return outcome === 'ok';
+      }
+      return false;
+    } catch {
+      return false;
+    } finally {
+      inFlightHandleFlush = null;
+    }
+  })();
+
+  return inFlightHandleFlush;
+}
+
+export async function syncPlayerHandle(
+  playerId: string,
+  handle: string,
+  baseUrl: string = DEFAULT_LEADERBOARD_BASE_URL
+): Promise<boolean> {
+  if (typeof fetch !== 'function') return false;
+  const outcome = await postHandleSync(playerId, handle, baseUrl);
+  if (outcome === 'ok') {
+    const current = await loadRawJson<PendingHandleSync>(
+      PENDING_HANDLE_SYNC_KEY
+    );
+    if (current && current.playerId === playerId && current.handle === handle) {
+      await saveJson(PENDING_HANDLE_SYNC_KEY, null);
+    }
+    return true;
+  }
+
+  if (outcome === 'retryable_error') {
+    await saveJson<PendingHandleSync>(PENDING_HANDLE_SYNC_KEY, {
+      playerId,
+      handle,
+      queuedAt: new Date().toISOString(),
+    });
+  }
+  return false;
 }

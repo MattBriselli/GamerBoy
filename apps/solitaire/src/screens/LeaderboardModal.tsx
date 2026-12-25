@@ -15,9 +15,13 @@ import {
   CHAMPION_BADGES,
   ChampionBadgeId,
   fetchLeaderboard,
+  flushPendingHandleSync,
+  flushPendingLeaderboardScores,
+  getPendingLeaderboardScoreCount,
   LeaderboardPeriod,
   LeaderboardResponse,
   LeaderboardSort,
+  loadCachedLeaderboard,
   PlayerIdentity,
 } from '@gamerboy/core';
 import { formatDuration } from '../components/TopHud';
@@ -46,6 +50,18 @@ function rankMedal(rank: number): string {
   return `#${rank}`;
 }
 
+function formatCachedAge(iso: string): string {
+  const ts = Date.parse(iso);
+  if (!Number.isFinite(ts)) return 'earlier';
+  const diffMin = Math.max(0, Math.round((Date.now() - ts) / 60_000));
+  if (diffMin < 1) return 'just now';
+  if (diffMin < 60) return `${diffMin}m ago`;
+  const diffHr = Math.round(diffMin / 60);
+  if (diffHr < 24) return `${diffHr}h ago`;
+  const diffDays = Math.round(diffHr / 24);
+  return `${diffDays}d ago`;
+}
+
 export function LeaderboardModal({
   visible,
   theme,
@@ -58,6 +74,9 @@ export function LeaderboardModal({
   const [period, setPeriod] = useState<LeaderboardPeriod>('daily');
   const [sort, setSort] = useState<LeaderboardSort>('score');
   const [data, setData] = useState<LeaderboardResponse | null>(null);
+  const [cachedAt, setCachedAt] = useState<string | null>(null);
+  const [isOfflineCache, setIsOfflineCache] = useState(false);
+  const [pendingScoreCount, setPendingScoreCount] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [rerolling, setRerolling] = useState(false);
@@ -74,17 +93,66 @@ export function LeaderboardModal({
     let cancelled = false;
 
     const run = async () => {
-      const res = await fetchLeaderboard({
-        game: 'solitaire',
-        period,
-        sort,
-        playerId: identity?.playerId,
-      });
+      setLoading(true);
+      setError(null);
+
+      // 1. Hydrate from local cache immediately so offline opens feel instant
+      const [cached, queuedBefore] = await Promise.all([
+        loadCachedLeaderboard({ game: 'solitaire', period, sort }),
+        getPendingLeaderboardScoreCount(),
+      ]);
       if (cancelled) return;
+
+      setPendingScoreCount(queuedBefore);
+      if (cached) {
+        setData(cached.data);
+        setCachedAt(cached.cachedAt);
+      } else {
+        setData(null);
+        setCachedAt(null);
+      }
+
+      // 2. Push any offline handle changes or queued wins before fetching fresh standings
+      const handleSynced = await flushPendingHandleSync();
+      if (cancelled) return;
+
+      let res: LeaderboardResponse | null = null;
+      if (handleSynced) {
+        const flushRes = await flushPendingLeaderboardScores({
+          latestHandle: identity?.handle,
+        });
+        if (cancelled) return;
+        setPendingScoreCount(flushRes.remaining);
+        if (flushRes.badges.length > 0 && onBadgesSynced) {
+          onBadgesSynced(flushRes.badges);
+        }
+
+        // 3. Fetch live leaderboard (skip if flush just hit a network failure)
+        if (flushRes.remaining === 0) {
+          res = await fetchLeaderboard({
+            game: 'solitaire',
+            period,
+            sort,
+            playerId: identity?.playerId,
+          });
+        }
+      }
+      if (cancelled) return;
+
       if (!res) {
-        setError('Could not load leaderboard right now. Check your connection and try again.');
+        if (cached) {
+          setIsOfflineCache(true);
+          setError(null);
+        } else {
+          setIsOfflineCache(false);
+          setError(
+            'Could not load leaderboard right now. Your offline wins are saved and will sync automatically when you reconnect.'
+          );
+        }
       } else {
         setError(null);
+        setIsOfflineCache(false);
+        setCachedAt(null);
         setData(res);
         if (res.badges?.length && onBadgesSynced) {
           onBadgesSynced(res.badges);
@@ -97,12 +165,13 @@ export function LeaderboardModal({
     return () => {
       cancelled = true;
     };
-  }, [visible, period, sort, refreshTick, identity?.playerId, onBadgesSynced]);
+  }, [visible, period, sort, refreshTick, identity?.playerId, identity?.handle, onBadgesSynced]);
 
   const handleSelectPeriod = (nextPeriod: LeaderboardPeriod) => {
     if (nextPeriod === period) return;
     setLoading(true);
     setError(null);
+    setIsOfflineCache(false);
     setPeriod(nextPeriod);
   };
 
@@ -110,6 +179,7 @@ export function LeaderboardModal({
     if (nextSort === sort) return;
     setLoading(true);
     setError(null);
+    setIsOfflineCache(false);
     setSort(nextSort);
   };
 
@@ -355,6 +425,40 @@ export function LeaderboardModal({
                 </Text>
               )}
             </View>
+
+            {/* Offline Cached Banner */}
+            {(isOfflineCache || pendingScoreCount > 0) && (
+              <View
+                style={[
+                  styles.offlineBanner,
+                  {
+                    backgroundColor: theme.surface,
+                    borderColor: theme.surfaceBorder,
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.offlineBannerText,
+                    { color: theme.textSecondary },
+                  ]}
+                >
+                  {isOfflineCache
+                    ? `📡 Offline • Showing cached standings${
+                        cachedAt ? ` (${formatCachedAge(cachedAt)})` : ''
+                      }${
+                        pendingScoreCount > 0
+                          ? ` • ${pendingScoreCount} ${
+                              pendingScoreCount === 1 ? 'win' : 'wins'
+                            } queued to sync`
+                          : ''
+                      }`
+                    : `⏳ ${pendingScoreCount} offline ${
+                        pendingScoreCount === 1 ? 'win' : 'wins'
+                      } waiting to sync`}
+                </Text>
+              </View>
+            )}
 
             {/* Your Current Rank Pill */}
             {data?.me && (
@@ -767,6 +871,18 @@ const styles = StyleSheet.create({
   periodMetaText: {
     fontSize: 11,
     fontWeight: '600',
+  },
+  offlineBanner: {
+    borderRadius: 12,
+    borderWidth: 1,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    marginBottom: 12,
+  },
+  offlineBannerText: {
+    fontSize: 11,
+    fontWeight: '700',
+    lineHeight: 16,
   },
   myRankCard: {
     borderRadius: 14,

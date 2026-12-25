@@ -146,20 +146,28 @@ export async function sendGamerBoyActiveUserPings(
       const { due, periods } = await getDueActivePings();
       if (due.length === 0) return;
       const owner = await isOwnerDevice();
-      const res = await fetch(GAMERBOY_TELEMETRY_ENDPOINT, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({
-          events: due.map((type) => ({
-            type,
-            app,
-            platform: Platform.OS,
-            isOwner: owner,
-          })),
-        }),
-      });
-      if (res.ok) {
-        await markActivePingsSent(due, periods);
+      const controller =
+        typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const timer = controller ? setTimeout(() => controller.abort(), 8_000) : null;
+      try {
+        const res = await fetch(GAMERBOY_TELEMETRY_ENDPOINT, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            events: due.map((type) => ({
+              type,
+              app,
+              platform: Platform.OS,
+              isOwner: owner,
+            })),
+          }),
+          ...(controller ? { signal: controller.signal } : {}),
+        });
+        if (res.ok) {
+          await markActivePingsSent(due, periods);
+        }
+      } finally {
+        if (timer) clearTimeout(timer);
       }
     } catch {
       // Offline-safe, non-blocking: will retry next foreground once online

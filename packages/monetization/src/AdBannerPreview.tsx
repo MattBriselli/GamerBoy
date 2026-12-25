@@ -9,6 +9,8 @@ export interface AdBannerProps {
   appId?: string;
   placement?: string;
   compact?: boolean;
+  /** Optional changing key (e.g. deal seed) that nudges offline/collapsed banners to retry once online. */
+  retryTrigger?: string | number;
 }
 
 export function AdBannerPreview({
