@@ -28,6 +28,7 @@ const VALID_SETTING_KEYS = new Set([
   'victory_cascade',
   'daily_reminder',
   'haptics',
+  'sound',
   'theme',
   'card_back',
   'card_face',
@@ -210,9 +211,9 @@ async function checkAndIncrementFeedbackRateLimit(request, env) {
   }
 }
 
-function buildAppTelemetryStmt(db, periods, ev, payloadIsOwner = false) {
-  if (!ev || typeof ev !== 'object') return null;
-  const { day: dayBucket, week: weekBucket, month: monthBucket } = periods;
+function buildAppTelemetryStmts(db, periods, ev, payloadIsOwner = false) {
+  if (!ev || typeof ev !== 'object') return [];
+  const { day: dayBucket, week: weekBucket, month: monthBucket, hour: hourBucket } = periods;
   const type = String(ev.type || '').trim();
   const appSlug = slugifyToken(ev.app || 'gb-solitaire', 32, 'gb-solitaire');
   const platform = normalizePlatform(ev.platform);
@@ -225,7 +226,7 @@ function buildAppTelemetryStmt(db, periods, ev, payloadIsOwner = false) {
     type === 'mau_ping' ||
     type === 'active_user'
   ) {
-    if (platform !== 'ios' && platform !== 'android') return null;
+    if (platform !== 'ios' && platform !== 'android') return [];
     const rawPeriod = String(ev.period || '').trim().toLowerCase();
     const periodType =
       type === 'active_user'
@@ -244,30 +245,47 @@ function buildAppTelemetryStmt(db, periods, ev, payloadIsOwner = false) {
           ? weekBucket
           : monthBucket;
     const isOwner = isOwnerEvent ? 1 : 0;
-    return db
-      .prepare(
-        `INSERT INTO active_user_pings (period_type, period_key, app_slug, platform, is_owner, count)
-         VALUES (?, ?, ?, ?, ?, 1)
-         ON CONFLICT(period_type, period_key, app_slug, platform, is_owner) DO UPDATE SET
-           count = active_user_pings.count + 1`
-      )
-      .bind(periodType, periodKey, appSlug, platform, isOwner);
+    const out = [
+      db
+        .prepare(
+          `INSERT INTO active_user_pings (period_type, period_key, app_slug, platform, is_owner, count)
+           VALUES (?, ?, ?, ?, ?, 1)
+           ON CONFLICT(period_type, period_key, app_slug, platform, is_owner) DO UPDATE SET
+             count = active_user_pings.count + 1`
+        )
+        .bind(periodType, periodKey, appSlug, platform, isOwner),
+    ];
+    if (periodType === 'day' && hourBucket) {
+      out.push(
+        db
+          .prepare(
+            `INSERT INTO active_usage_hourly (hour_bucket, app_slug, platform, is_owner, event_type, count)
+             VALUES (?, ?, ?, ?, 'dau_ping', 1)
+             ON CONFLICT(hour_bucket, app_slug, platform, is_owner, event_type) DO UPDATE SET
+               count = active_usage_hourly.count + 1`
+          )
+          .bind(hourBucket, appSlug, platform, isOwner)
+      );
+    }
+    return out;
   }
 
   // Drop owner-device gameplay/product telemetry so Matt's own sessions never skew product metrics
-  if (isOwnerEvent) return null;
+  if (isOwnerEvent) return [];
 
   if (type === 'review_prompt') {
     const action = String(ev.action || '').trim().toLowerCase();
-    if (!VALID_REVIEW_ACTIONS.has(action)) return null;
-    return db
-      .prepare(
-        `INSERT INTO review_prompt_daily (day_bucket, app_slug, platform, action, count)
-         VALUES (?, ?, ?, ?, 1)
-         ON CONFLICT(day_bucket, app_slug, platform, action) DO UPDATE SET
-           count = review_prompt_daily.count + 1`
-      )
-      .bind(dayBucket, appSlug, platform, action);
+    if (!VALID_REVIEW_ACTIONS.has(action)) return [];
+    return [
+      db
+        .prepare(
+          `INSERT INTO review_prompt_daily (day_bucket, app_slug, platform, action, count)
+           VALUES (?, ?, ?, ?, 1)
+           ON CONFLICT(day_bucket, app_slug, platform, action) DO UPDATE SET
+             count = review_prompt_daily.count + 1`
+        )
+        .bind(dayBucket, appSlug, platform, action),
+    ];
   }
 
   if (type === 'game_loop') {
@@ -278,90 +296,115 @@ function buildAppTelemetryStmt(db, periods, ev, payloadIsOwner = false) {
     const dealType = VALID_DEAL_TYPES.has(String(ev.dealType || '').toLowerCase())
       ? String(ev.dealType).toLowerCase()
       : 'default';
-    if (!VALID_GAME_EVENTS.has(event)) return null;
-    return db
-      .prepare(
-        `INSERT INTO game_loop_daily (day_bucket, app_slug, platform, event, draw_mode, deal_type, count)
-         VALUES (?, ?, ?, ?, ?, ?, 1)
-         ON CONFLICT(day_bucket, app_slug, platform, event, draw_mode, deal_type) DO UPDATE SET
-           count = game_loop_daily.count + 1`
-      )
-      .bind(dayBucket, appSlug, platform, event, drawMode, dealType);
+    if (!VALID_GAME_EVENTS.has(event)) return [];
+    const out = [
+      db
+        .prepare(
+          `INSERT INTO game_loop_daily (day_bucket, app_slug, platform, event, draw_mode, deal_type, count)
+           VALUES (?, ?, ?, ?, ?, ?, 1)
+           ON CONFLICT(day_bucket, app_slug, platform, event, draw_mode, deal_type) DO UPDATE SET
+             count = game_loop_daily.count + 1`
+        )
+        .bind(dayBucket, appSlug, platform, event, drawMode, dealType),
+    ];
+    if (event === 'started' && hourBucket && (platform === 'ios' || platform === 'android')) {
+      out.push(
+        db
+          .prepare(
+            `INSERT INTO active_usage_hourly (hour_bucket, app_slug, platform, is_owner, event_type, count)
+             VALUES (?, ?, ?, 0, 'game_started', 1)
+             ON CONFLICT(hour_bucket, app_slug, platform, is_owner, event_type) DO UPDATE SET
+               count = active_usage_hourly.count + 1`
+          )
+          .bind(hourBucket, appSlug, platform)
+      );
+    }
+    return out;
   }
 
   if (type === 'setting') {
     const key = String(ev.key || '').trim().toLowerCase();
-    if (!VALID_SETTING_KEYS.has(key)) return null;
+    if (!VALID_SETTING_KEYS.has(key)) return [];
     const value = slugifyToken(ev.value, 32, '');
-    if (!value) return null;
-    return db
-      .prepare(
-        `INSERT INTO settings_toggles_daily (day_bucket, app_slug, platform, setting_key, setting_value, count)
-         VALUES (?, ?, ?, ?, ?, 1)
-         ON CONFLICT(day_bucket, app_slug, platform, setting_key, setting_value) DO UPDATE SET
-           count = settings_toggles_daily.count + 1`
-      )
-      .bind(dayBucket, appSlug, platform, key, value);
+    if (!value) return [];
+    return [
+      db
+        .prepare(
+          `INSERT INTO settings_toggles_daily (day_bucket, app_slug, platform, setting_key, setting_value, count)
+           VALUES (?, ?, ?, ?, ?, 1)
+           ON CONFLICT(day_bucket, app_slug, platform, setting_key, setting_value) DO UPDATE SET
+             count = settings_toggles_daily.count + 1`
+        )
+        .bind(dayBucket, appSlug, platform, key, value),
+    ];
   }
 
   if (type === 'achievement') {
     const achievementId = slugifyToken(ev.achievementId, 40, '');
-    if (!achievementId) return null;
-    return db
-      .prepare(
-        `INSERT INTO achievements_daily (day_bucket, app_slug, platform, achievement_id, unlocks)
-         VALUES (?, ?, ?, ?, 1)
-         ON CONFLICT(day_bucket, app_slug, platform, achievement_id) DO UPDATE SET
-           unlocks = achievements_daily.unlocks + 1`
-      )
-      .bind(dayBucket, appSlug, platform, achievementId);
+    if (!achievementId) return [];
+    return [
+      db
+        .prepare(
+          `INSERT INTO achievements_daily (day_bucket, app_slug, platform, achievement_id, unlocks)
+           VALUES (?, ?, ?, ?, 1)
+           ON CONFLICT(day_bucket, app_slug, platform, achievement_id) DO UPDATE SET
+             unlocks = achievements_daily.unlocks + 1`
+        )
+        .bind(dayBucket, appSlug, platform, achievementId),
+    ];
   }
 
   if (type === 'cross_promo') {
     const sourceApp = slugifyToken(ev.sourceApp || appSlug, 32, 'gb-solitaire');
     const targetApp = slugifyToken(ev.targetApp, 32, '');
     const event = String(ev.event || '').trim().toLowerCase();
-    if (!targetApp || !VALID_CROSS_PROMO_EVENTS.has(event)) return null;
-    return db
-      .prepare(
-        `INSERT INTO cross_promo_daily (day_bucket, source_app, target_app, platform, event, count)
-         VALUES (?, ?, ?, ?, ?, 1)
-         ON CONFLICT(day_bucket, source_app, target_app, platform, event) DO UPDATE SET
-           count = cross_promo_daily.count + 1`
-      )
-      .bind(dayBucket, sourceApp, targetApp, platform, event);
+    if (!targetApp || !VALID_CROSS_PROMO_EVENTS.has(event)) return [];
+    return [
+      db
+        .prepare(
+          `INSERT INTO cross_promo_daily (day_bucket, source_app, target_app, platform, event, count)
+           VALUES (?, ?, ?, ?, ?, 1)
+           ON CONFLICT(day_bucket, source_app, target_app, platform, event) DO UPDATE SET
+             count = cross_promo_daily.count + 1`
+        )
+        .bind(dayBucket, sourceApp, targetApp, platform, event),
+    ];
   }
 
   if (type === 'ad_event') {
     const event = String(ev.event || '').trim().toLowerCase();
-    if (!VALID_AD_EVENTS.has(event)) return null;
+    if (!VALID_AD_EVENTS.has(event)) return [];
     const placement = slugifyToken(ev.placement || 'default', 24, 'default');
-    return db
-      .prepare(
-        `INSERT INTO ad_events_daily (day_bucket, app_slug, platform, placement, event, count)
-         VALUES (?, ?, ?, ?, ?, 1)
-         ON CONFLICT(day_bucket, app_slug, platform, placement, event) DO UPDATE SET
-           count = ad_events_daily.count + 1`
-      )
-      .bind(dayBucket, appSlug, platform, placement, event);
+    return [
+      db
+        .prepare(
+          `INSERT INTO ad_events_daily (day_bucket, app_slug, platform, placement, event, count)
+           VALUES (?, ?, ?, ?, ?, 1)
+           ON CONFLICT(day_bucket, app_slug, platform, placement, event) DO UPDATE SET
+             count = ad_events_daily.count + 1`
+        )
+        .bind(dayBucket, appSlug, platform, placement, event),
+    ];
   }
 
   if (type === 'feature_event') {
     const event = String(ev.event || '').trim().toLowerCase();
-    if (!VALID_FEATURE_EVENTS.has(event)) return null;
+    if (!VALID_FEATURE_EVENTS.has(event)) return [];
     const appVersion = slugifyToken(ev.appVersion || 'unknown', 24, 'unknown');
     const detail = slugifyToken(ev.detail || 'default', 48, 'default');
-    return db
-      .prepare(
-        `INSERT INTO feature_events_daily (day_bucket, app_slug, platform, app_version, event, detail, count)
-         VALUES (?, ?, ?, ?, ?, ?, 1)
-         ON CONFLICT(day_bucket, app_slug, platform, app_version, event, detail) DO UPDATE SET
-           count = feature_events_daily.count + 1`
-      )
-      .bind(dayBucket, appSlug, platform, appVersion, event, detail);
+    return [
+      db
+        .prepare(
+          `INSERT INTO feature_events_daily (day_bucket, app_slug, platform, app_version, event, detail, count)
+           VALUES (?, ?, ?, ?, ?, ?, 1)
+           ON CONFLICT(day_bucket, app_slug, platform, app_version, event, detail) DO UPDATE SET
+             count = feature_events_daily.count + 1`
+        )
+        .bind(dayBucket, appSlug, platform, appVersion, event, detail),
+    ];
   }
 
-  return null;
+  return [];
 }
 
 async function handleWebTelemetry(request, env) {
@@ -431,12 +474,12 @@ async function handleAppTelemetry(request, env) {
     day: dayBucket,
     week: utcIsoWeekBucket(now),
     month: dayBucket.slice(0, 7),
+    hour: utcHourBucket(now),
   };
   const payloadIsOwner = payload?.isOwner === true || payload?.isOwner === 1;
   const stmts = [];
   for (const ev of list) {
-    const stmt = buildAppTelemetryStmt(env.DB, periods, ev, payloadIsOwner);
-    if (stmt) stmts.push(stmt);
+    stmts.push(...buildAppTelemetryStmts(env.DB, periods, ev, payloadIsOwner));
   }
 
   if (stmts.length === 0) {

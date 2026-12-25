@@ -142,21 +142,26 @@ test('app telemetry records zero-ID dau_ping, wau_ping, and mau_ping into active
   );
   assert.equal(res.status, 202);
   const body = await res.json();
-  assert.equal(body.recorded, 3);
-  assert.equal(db.calls.length, 3);
+  assert.equal(body.recorded, 4);
+  assert.equal(db.calls.length, 4);
   assert.match(db.calls[0].sql, /INSERT INTO active_user_pings/);
   assert.equal(db.calls[0].bound[0], 'day');
   assert.match(db.calls[0].bound[1], /^\d{4}-\d{2}-\d{2}$/);
   assert.equal(db.calls[0].bound[2], 'gb-solitaire');
   assert.equal(db.calls[0].bound[3], 'ios');
   assert.equal(db.calls[0].bound[4], 0);
-  assert.equal(db.calls[1].bound[0], 'week');
-  assert.match(db.calls[1].bound[1], /^\d{4}-W\d{2}$/);
-  assert.equal(db.calls[1].bound[4], 1);
-  assert.equal(db.calls[2].bound[0], 'month');
-  assert.match(db.calls[2].bound[1], /^\d{4}-\d{2}$/);
-  assert.equal(db.calls[2].bound[3], 'android');
-  assert.equal(db.calls[2].bound[4], 0);
+  assert.match(db.calls[1].sql, /INSERT INTO active_usage_hourly/);
+  assert.match(db.calls[1].bound[0], /^\d{4}-\d{2}-\d{2}T\d{2}:00:00Z$/);
+  assert.equal(db.calls[1].bound[1], 'gb-solitaire');
+  assert.equal(db.calls[1].bound[2], 'ios');
+  assert.equal(db.calls[1].bound[3], 0);
+  assert.equal(db.calls[2].bound[0], 'week');
+  assert.match(db.calls[2].bound[1], /^\d{4}-W\d{2}$/);
+  assert.equal(db.calls[2].bound[4], 1);
+  assert.equal(db.calls[3].bound[0], 'month');
+  assert.match(db.calls[3].bound[1], /^\d{4}-\d{2}$/);
+  assert.equal(db.calls[3].bound[3], 'android');
+  assert.equal(db.calls[3].bound[4], 0);
 });
 
 test('app telemetry records feature_event and ignores owner gameplay telemetry while preserving owner pings', async () => {
@@ -174,7 +179,7 @@ test('app telemetry records feature_event and ignores owner gameplay telemetry w
   );
   assert.equal(res.status, 202);
   const body = await res.json();
-  assert.equal(body.recorded, 3);
+  assert.equal(body.recorded, 4);
   assert.match(db.calls[0].sql, /INSERT INTO feature_events_daily/);
   assert.equal(db.calls[0].bound[3], '1-0-0');
   assert.equal(db.calls[0].bound[4], 'hint');
@@ -182,6 +187,8 @@ test('app telemetry records feature_event and ignores owner gameplay telemetry w
   assert.equal(db.calls[1].bound[5], 'no_fill');
   assert.match(db.calls[2].sql, /INSERT INTO active_user_pings/);
   assert.equal(db.calls[2].bound[4], 1);
+  assert.match(db.calls[3].sql, /INSERT INTO active_usage_hourly/);
+  assert.equal(db.calls[3].bound[3], 1);
 });
 
 test('feedback endpoint keeps reply contact private in D1 and omits it from public GitHub issue', async () => {
