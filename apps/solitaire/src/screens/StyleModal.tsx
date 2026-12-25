@@ -195,12 +195,18 @@ export function StyleModal({
 
           <ScrollView
             contentContainerStyle={styles.scrollContent}
-            showsVerticalScrollIndicator={false}
+            showsVerticalScrollIndicator
+            indicatorStyle={theme.isDark ? 'white' : 'black'}
           >
             {/* Card Face Grid */}
-            <Text style={[styles.sectionHeader, { color: theme.accent }]}>
-              CARD FACE
-            </Text>
+            <View style={styles.sectionHeaderRow}>
+              <Text style={[styles.sectionHeader, { color: theme.accent, marginBottom: 0 }]}>
+                CARD FACE
+              </Text>
+              <Text style={[styles.sectionCounter, { color: theme.textSecondary }]}>
+                {CARD_FACE_LIST.length} styles
+              </Text>
+            </View>
             <View style={styles.threeColGrid}>
               {CARD_FACE_LIST.map((face) => {
                 const active = activeFaceId === face.id;
@@ -285,14 +291,14 @@ export function StyleModal({
             </View>
 
             {/* Card Back Grid */}
-            <Text
-              style={[
-                styles.sectionHeader,
-                { color: theme.accent, marginTop: 22 },
-              ]}
-            >
-              CARD BACK
-            </Text>
+            <View style={[styles.sectionHeaderRow, { marginTop: 22 }]}>
+              <Text style={[styles.sectionHeader, { color: theme.accent, marginBottom: 0 }]}>
+                CARD BACK
+              </Text>
+              <Text style={[styles.sectionCounter, { color: theme.textSecondary }]}>
+                {CARD_BACK_LIST.length} patterns
+              </Text>
+            </View>
             <View style={styles.threeColGrid}>
               {CARD_BACK_LIST.map((back) => {
                 const active = activeBackId === back.id;
@@ -340,14 +346,14 @@ export function StyleModal({
             </View>
 
             {/* Table Felt Grid */}
-            <Text
-              style={[
-                styles.sectionHeader,
-                { color: theme.accent, marginTop: 22 },
-              ]}
-            >
-              TABLE FELT
-            </Text>
+            <View style={[styles.sectionHeaderRow, { marginTop: 22 }]}>
+              <Text style={[styles.sectionHeader, { color: theme.accent, marginBottom: 0 }]}>
+                TABLE FELT
+              </Text>
+              <Text style={[styles.sectionCounter, { color: theme.textSecondary }]}>
+                {THEME_LIST.length} felts
+              </Text>
+            </View>
             <View style={styles.twoColGrid}>
               {THEME_LIST.map((item) => {
                 const active = settings.themeId === item.id;
@@ -456,11 +462,21 @@ const styles = StyleSheet.create({
     width: '100%',
     alignSelf: 'center',
   },
+  sectionHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 10,
+  },
   sectionHeader: {
     fontSize: 11,
     fontWeight: '800',
     letterSpacing: 1.2,
     marginBottom: 10,
+  },
+  sectionCounter: {
+    fontSize: 11,
+    fontWeight: '700',
   },
   threeColGrid: {
     flexDirection: 'row',

@@ -1,8 +1,10 @@
-import React from 'react';
+import React, { useRef, useState } from 'react';
 import {
   Alert,
   Linking,
   Modal,
+  NativeScrollEvent,
+  NativeSyntheticEvent,
   Platform,
   Pressable,
   ScrollView,
@@ -11,6 +13,7 @@ import {
   Text,
   View,
 } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Card, PlayingCard } from '@gamerboy/card-kit';
 import {
@@ -472,18 +475,10 @@ export function StatsModal({
             </View>
 
             {/* Card Face Selector */}
-            <Text
-              style={[
-                styles.sectionHeader,
-                { color: theme.accent, marginTop: 22 },
-              ]}
-            >
-              CARD FACE
-            </Text>
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.cardBackRow}
+            <SwipeableStyleRail
+              title="CARD FACE"
+              itemCount={CARD_FACE_LIST.length}
+              theme={theme}
             >
               {CARD_FACE_LIST.map((face) => {
                 const active = (settings.cardFaceId ?? 'classic') === face.id;
@@ -527,21 +522,13 @@ export function StatsModal({
                   </Pressable>
                 );
               })}
-            </ScrollView>
+            </SwipeableStyleRail>
 
             {/* Card Back Selector */}
-            <Text
-              style={[
-                styles.sectionHeader,
-                { color: theme.accent, marginTop: 22 },
-              ]}
-            >
-              CARD BACK
-            </Text>
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.cardBackRow}
+            <SwipeableStyleRail
+              title="CARD BACK"
+              itemCount={CARD_BACK_LIST.length}
+              theme={theme}
             >
               {CARD_BACK_LIST.map((back) => {
                 const active = (settings.cardBackId ?? 'match') === back.id;
@@ -585,7 +572,7 @@ export function StatsModal({
                   </Pressable>
                 );
               })}
-            </ScrollView>
+            </SwipeableStyleRail>
 
             {/* Gameplay Preferences */}
             <Text
@@ -1005,6 +992,96 @@ export function StatsModal({
   );
 }
 
+function SwipeableStyleRail({
+  title,
+  itemCount,
+  theme,
+  children,
+}: {
+  title: string;
+  itemCount: number;
+  theme: AppTheme;
+  children: React.ReactNode;
+}) {
+  const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const [scrollX, setScrollX] = useState(0);
+  const [layoutW, setLayoutW] = useState(0);
+  const [contentW, setContentW] = useState(0);
+
+  const hasOverflow = contentW > layoutW + 6;
+  const canScrollRight = hasOverflow && scrollX + layoutW < contentW - 10;
+
+  const handleScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+    setScrollX(e.nativeEvent.contentOffset.x);
+  };
+
+  const handleNudgeRight = () => {
+    const nextX = Math.min(Math.max(0, contentW - layoutW), scrollX + 184);
+    scrollRef.current?.scrollTo({ x: nextX, animated: true });
+  };
+
+  return (
+    <>
+      <View style={styles.sectionHeaderRow}>
+        <Text
+          style={[
+            styles.sectionHeader,
+            { color: theme.accent, marginBottom: 0 },
+          ]}
+        >
+          {title}
+        </Text>
+        <Text style={[styles.sectionCounter, { color: theme.textSecondary }]}>
+          {itemCount} styles{canScrollRight ? ' · Swipe →' : ''}
+        </Text>
+      </View>
+      <View style={styles.railWrapper}>
+        <ScrollView
+          ref={scrollRef}
+          horizontal
+          showsHorizontalScrollIndicator
+          indicatorStyle={theme.isDark ? 'white' : 'black'}
+          scrollEventThrottle={16}
+          onScroll={handleScroll}
+          onLayout={(e) => setLayoutW(e.nativeEvent.layout.width)}
+          onContentSizeChange={(w) => setContentW(w)}
+          contentContainerStyle={styles.cardBackRow}
+        >
+          {children}
+        </ScrollView>
+
+        {canScrollRight && (
+          <LinearGradient
+            colors={['transparent', theme.tableGradient[1]]}
+            start={{ x: 0, y: 0.5 }}
+            end={{ x: 1, y: 0.5 }}
+            pointerEvents="none"
+            style={styles.railRightFade}
+          />
+        )}
+
+        {canScrollRight && (
+          <Pressable
+            onPress={handleNudgeRight}
+            style={({ pressed }) => [
+              styles.railNextBtn,
+              {
+                backgroundColor: theme.surfaceElevated,
+                borderColor: theme.accent,
+                opacity: pressed ? 0.75 : 0.96,
+              },
+            ]}
+            accessibilityRole="button"
+            accessibilityLabel={`See more ${title.toLowerCase()} options`}
+          >
+            <Text style={[styles.railNextText, { color: theme.accent }]}>›</Text>
+          </Pressable>
+        )}
+      </View>
+    </>
+  );
+}
+
 function StatTile({
   label,
   value,
@@ -1147,9 +1224,44 @@ const styles = StyleSheet.create({
     marginTop: 2,
     lineHeight: 14,
   },
+  railWrapper: {
+    position: 'relative',
+  },
+  railRightFade: {
+    position: 'absolute',
+    top: 0,
+    bottom: 8,
+    right: 0,
+    width: 40,
+  },
+  railNextBtn: {
+    position: 'absolute',
+    right: 2,
+    top: '50%',
+    marginTop: -18,
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    borderWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.28,
+    shadowRadius: 4,
+    elevation: 4,
+  },
+  railNextText: {
+    fontSize: 18,
+    fontWeight: '900',
+    lineHeight: 20,
+    marginTop: -1,
+  },
   cardBackRow: {
     gap: 10,
-    paddingVertical: 2,
+    paddingTop: 2,
+    paddingBottom: 10,
+    paddingRight: 32,
   },
   cardBackTile: {
     width: 82,
