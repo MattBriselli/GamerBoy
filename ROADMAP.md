@@ -10,13 +10,15 @@ Living backlog. Agents: surface the open items here at the end of each GamerBoy 
 - [x] Apple App Review approval → **LIVE** at `https://apps.apple.com/us/app/gamerboy-solitaire/id6843199668` (released `2026-12-23T09:26:24Z`)
 - [x] Mark Matt's iPhone as Owner Device (and removed visible toggle from Settings; invisible `gamerboy://owner` link preserved)
 - [x] AdMob App Readiness approved (`2026-12-25`) — live muted gameplay banners (`ca-app-pub-9445578878788319/2666821975`) cleared to serve on iOS (verify **Payments / Tax** profile in AdMob so payouts aren't held)
-- [ ] **NEXT ACTION #1 — Ship `1.0.1` native build (`npm run testflight`, free local Xcode build):**
-  1. Remove the two **"zero ads"** mentions from the live App Store Connect **Description** (now urgent since live banners are active — replace with *"non-intrusive, muted banners — zero pop-ups or interruptions"*)
-  2. Switch App Store Connect **Marketing URL** to `https://mattbriselli.com` (backed by `https://mattbriselli.com/app-ads.txt` on your apex domain — covers all future GamerBoy apps)
-  3. Bake in the 48 Google `skAdNetworkItems` (already in `apps/solitaire/app.json`, boosts iOS AdMob eCPM/fill) + `gamerboy://` URL scheme
-  4. Update App Store Connect **App Privacy** to add anonymous leaderboard `User ID` (App Functionality, Not Linked) + `Gameplay Content`
-  5. Verify live AdMob banners on a real Store install (never tap your own live ads)
-- [ ] **NEXT ACTION #2 — Refresh `mattbriselli.com` & launch posts:** confirm live App Store badge/copy on `mattbriselli.com` (`index.html`, `neomatt.html`, `llms.txt`, `resume.json`) and post launch announcements (`r/iosgaming`, `r/solitaire`, `r/SideProject`, Show HN)
+- [x] `1.0.1` (Build 8) native build uploaded to App Store Connect via free local Xcode (`2026-12-25`, includes 48 Google `skAdNetworkItems` + `gamerboy://` scheme)
+- [ ] **NEXT ACTION #1 — Submit `1.0.1` (Build 8) in App Store Connect:**
+  1. Create iOS Version `1.0.1` → attach Build `8`
+  2. Replace the two **"zero ads"** lines in **Description** with *"non-intrusive, muted banners — zero pop-ups or interruptions"*
+  3. Switch **Marketing URL** to `https://mattbriselli.com` (`app-ads.txt` already live there)
+  4. Update **App Privacy** to add anonymous leaderboard `User ID` (App Functionality, Not Linked) + `Gameplay Content`
+  5. Click **Submit for Review**
+- [x] Refresh `mattbriselli.com` (`index.html`, `neomatt.html`, `llms.txt`, `resume.json` — live App Store link `id6843199668`, deployed `4da098c1`)
+- [ ] **NEXT ACTION #2 — Publish launch posts** (`r/iosgaming`, `r/solitaire`, `r/SideProject`, Show HN) once `1.0.1` is live (so App Store copy matches banners)
 
 ## ⏸️ Android / Google Play (Parked for the Foreseeable Future)
 > **Decision (2026-12-23):** Staying iOS-first to avoid the 12-tester / 14-day personal Play Console gate. Revisit only if forming an LLC/Organization Play account (exempt from the tester gate) or if iOS traction warrants it.
