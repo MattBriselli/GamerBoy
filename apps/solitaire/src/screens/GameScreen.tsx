@@ -126,6 +126,7 @@ export function GameScreen({
   const isAutoCompletingRef = useRef(false);
   const autoCompleteStallRef = useRef(0);
   const autoCompleteStepRef = useRef(0);
+  const autoCompleteTrackedSeedRef = useRef<number | null>(null);
   const prevStuckRef = useRef(false);
   const elevatedExpiryRef = useRef<Map<string, number>>(new Map());
   const elevatedPruneTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -353,6 +354,11 @@ export function GameScreen({
         elevateCards(newlyPlaced, 280);
         playCardSound('foundation', soundEnabled);
       } else {
+        const prevWasteTop = current.waste[current.waste.length - 1]?.id;
+        const nextWasteTop = next.waste[next.waste.length - 1]?.id;
+        if (nextWasteTop && nextWasteTop !== prevWasteTop) {
+          elevateCards([nextWasteTop], 220);
+        }
         playCardSound('slide', soundEnabled);
       }
       autoCompleteStepRef.current += 1;
@@ -381,6 +387,39 @@ export function GameScreen({
     [game, isAutoCompleting]
   );
 
+  // Automatically sweep remaining cards to Foundations as soon as all tableau cards are flipped
+  // and the deal is guaranteed auto-completable (after a brief pause for the final card flip).
+  useEffect(() => {
+    if (
+      !autoCompleteReady ||
+      isAutoCompleting ||
+      game.isWon ||
+      isPaused ||
+      userPaused ||
+      dealMenuVisible ||
+      !isAppActive
+    ) {
+      return;
+    }
+    const triggerTimer = setTimeout(() => {
+      setActiveHint(null);
+      if (autoCompleteTrackedSeedRef.current !== latestGameRef.current.seed) {
+        autoCompleteTrackedSeedRef.current = latestGameRef.current.seed;
+        trackFeatureEvent('gb-solitaire', 'auto_complete');
+      }
+      setIsAutoCompleting(true);
+    }, 240);
+    return () => clearTimeout(triggerTimer);
+  }, [
+    autoCompleteReady,
+    isAutoCompleting,
+    game.isWon,
+    isPaused,
+    userPaused,
+    dealMenuVisible,
+    isAppActive,
+  ]);
+
   const isStuck = useMemo(
     () =>
       !game.isWon &&
@@ -403,6 +442,7 @@ export function GameScreen({
 
   const triggerFreshDeal = (dealFactory: () => GameState) => {
     wonReportedSeedRef.current = null;
+    autoCompleteTrackedSeedRef.current = null;
     setDealMenuVisible(false);
     setSeedInput('');
     setUserPaused(false);
@@ -680,7 +720,7 @@ export function GameScreen({
           <BoardOverlayControls
             theme={theme}
             canUndo={game.history.length > 0}
-            showAutoComplete={autoCompleteReady && !game.isWon}
+            showAutoComplete={false}
             isAutoCompleting={isAutoCompleting && !game.isWon}
             showNoMovesBanner={showNoMovesBanner}
             showGestureTip={showGestureTip && !game.isWon}
