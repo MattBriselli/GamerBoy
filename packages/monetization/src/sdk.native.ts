@@ -33,6 +33,8 @@ export async function showAdPrivacyOptionsForm(): Promise<boolean> {
     cachedPrivacyOptionsRequired =
       info?.privacyOptionsRequirementStatus ===
       gma.AdsConsentPrivacyOptionsRequirementStatus.REQUIRED;
+    // Invalidate cached init so updated consent immediately takes effect on next banner check
+    initializationPromise = null;
     return true;
   } catch {
     return false;
@@ -95,12 +97,23 @@ export async function ensureAdsInitialized(
       }
 
       if (!canRequestAds) {
+        // Don't permanently cache blocked consent so user can grant consent later in Privacy Options
+        initializationPromise = null;
         return {
           personalized: false,
           canRequestAds: false,
           privacyOptionsRequired,
           gma,
         };
+      }
+
+      // Configure audio & content rating BEFORE initializing GMA so background audio is never interrupted
+      try {
+        mobileAds().setAppMuted(true);
+        mobileAds().setAppVolume(0);
+        mobileAds().setAudioSessionIsApplicationManaged(true);
+      } catch {
+        // Non-fatal on older native runtimes
       }
 
       await mobileAds().setRequestConfiguration({
@@ -110,15 +123,6 @@ export async function ensureAdsInitialized(
       });
 
       await mobileAds().initialize();
-
-      // Never interrupt background music, podcasts, or Picture-in-Picture video in any GamerBoy game
-      try {
-        mobileAds().setAppMuted(true);
-        mobileAds().setAppVolume(0);
-        mobileAds().setAudioSessionIsApplicationManaged(true);
-      } catch {
-        // Non-fatal on older native runtimes
-      }
 
       if (!__DEV__) {
         trackAdEvent(

@@ -32,6 +32,7 @@ export type TelemetrySettingKey =
   | 'victory_cascade'
   | 'daily_reminder'
   | 'haptics'
+  | 'sound'
   | 'theme'
   | 'card_back'
   | 'card_face'
@@ -136,6 +137,17 @@ export function isNonProductionWebHost(): boolean {
     ) {
       return true;
     }
+    if (window.location?.search) {
+      const sp = new URLSearchParams(window.location.search);
+      if (sp.get('ignore_analytics') === '1') {
+        try {
+          window.localStorage?.setItem('ignore_analytics', '1');
+        } catch {
+          // Ignore storage restrictions
+        }
+        return true;
+      }
+    }
     if (window.localStorage?.getItem('ignore_analytics') === '1') {
       return true;
     }
@@ -160,6 +172,11 @@ function shouldSkipTelemetry(): boolean {
   }
   if (isNonProductionWebHost()) return true;
   return false;
+}
+
+interface QueuedTelemetryEntry {
+  id: string;
+  event: GamerBoyTelemetryEvent;
 }
 
 let telemetryQueueChain: Promise<void> = Promise.resolve();
@@ -191,15 +208,56 @@ async function postTelemetryBatch(
   }
 }
 
+function normalizeStoredTelemetry(raw: unknown): QueuedTelemetryEntry[] {
+  if (!Array.isArray(raw)) return [];
+  const result: QueuedTelemetryEntry[] = [];
+  for (let i = 0; i < raw.length; i++) {
+    const item = raw[i];
+    if (!item || typeof item !== 'object') continue;
+    if ('id' in item && 'event' in item) {
+      const typed = item as QueuedTelemetryEntry;
+      if (typeof typed.id === 'string' && typed.event && typeof typed.event === 'object') {
+        result.push(typed);
+      }
+    } else if ('type' in item) {
+      result.push({ id: `legacy-${i}`, event: item as GamerBoyTelemetryEvent });
+    }
+  }
+  return result;
+}
+
 function enqueueTelemetryEvents(events: GamerBoyTelemetryEvent[]): Promise<void> {
+  const stamped: QueuedTelemetryEntry[] = events.map((event, idx) => ({
+    id: `${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 7)}`,
+    event,
+  }));
   telemetryQueueChain = telemetryQueueChain
     .then(async () => {
-      const existing =
-        (await loadRawJson<GamerBoyTelemetryEvent[]>(PENDING_TELEMETRY_KEY)) ??
-        [];
-      const list = Array.isArray(existing) ? existing : [];
-      const next = [...list, ...events].slice(-MAX_PENDING_TELEMETRY);
+      const existing = normalizeStoredTelemetry(
+        await loadRawJson<unknown>(PENDING_TELEMETRY_KEY)
+      );
+      const next = [...existing, ...stamped].slice(-MAX_PENDING_TELEMETRY);
       await saveJson(PENDING_TELEMETRY_KEY, next);
+    })
+    .catch(() => {
+      // Non-fatal storage error
+    });
+  return telemetryQueueChain;
+}
+
+function removeProcessedTelemetry(processedIds: Set<string>): Promise<void> {
+  telemetryQueueChain = telemetryQueueChain
+    .then(async () => {
+      const latest = normalizeStoredTelemetry(
+        await loadRawJson<unknown>(PENDING_TELEMETRY_KEY)
+      );
+      const remaining = latest
+        .filter((entry) => !processedIds.has(entry.id))
+        .slice(-MAX_PENDING_TELEMETRY);
+      await saveJson(
+        PENDING_TELEMETRY_KEY,
+        remaining.length > 0 ? remaining : null
+      );
     })
     .catch(() => {
       // Non-fatal storage error
@@ -225,43 +283,32 @@ export async function flushPendingGamerBoyTelemetry(): Promise<number> {
       // Wait for any in-progress queue writes to finish before draining
       await telemetryQueueChain;
 
-      const existing =
-        (await loadRawJson<GamerBoyTelemetryEvent[]>(PENDING_TELEMETRY_KEY)) ??
-        [];
-      if (!Array.isArray(existing) || existing.length === 0) return 0;
+      const existing = normalizeStoredTelemetry(
+        await loadRawJson<unknown>(PENDING_TELEMETRY_KEY)
+      );
+      if (existing.length === 0) return 0;
 
       let flushed = 0;
-      let offset = 0;
+      const processedIds = new Set<string>();
 
-      while (offset < existing.length) {
-        const batch = existing.slice(offset, offset + TELEMETRY_BATCH_SIZE);
-        const outcome = await postTelemetryBatch(batch);
+      for (let offset = 0; offset < existing.length; offset += TELEMETRY_BATCH_SIZE) {
+        const batchEntries = existing.slice(offset, offset + TELEMETRY_BATCH_SIZE);
+        const outcome = await postTelemetryBatch(
+          batchEntries.map((e) => e.event)
+        );
         if (outcome === 'ok') {
-          flushed += batch.length;
-          offset += batch.length;
+          flushed += batchEntries.length;
+          for (const e of batchEntries) processedIds.add(e.id);
         } else if (outcome === 'permanent_error') {
-          // Drop invalid batch so it never blocks subsequent events
-          offset += batch.length;
+          for (const e of batchEntries) processedIds.add(e.id);
         } else {
           break;
         }
       }
 
-      // Re-read storage in case new events were queued while flushing
-      await telemetryQueueChain;
-      const latest =
-        (await loadRawJson<GamerBoyTelemetryEvent[]>(PENDING_TELEMETRY_KEY)) ??
-        [];
-      const newlyAdded = Array.isArray(latest)
-        ? latest.slice(existing.length)
-        : [];
-      const remaining = [...existing.slice(offset), ...newlyAdded].slice(
-        -MAX_PENDING_TELEMETRY
-      );
-      await saveJson(
-        PENDING_TELEMETRY_KEY,
-        remaining.length > 0 ? remaining : null
-      );
+      if (processedIds.size > 0) {
+        await removeProcessedTelemetry(processedIds);
+      }
 
       return flushed;
     } catch {

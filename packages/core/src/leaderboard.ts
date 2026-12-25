@@ -21,6 +21,7 @@ export interface CachedLeaderboardSnapshot {
 }
 
 interface PendingScoreEntry {
+  id: string;
   payload: SubmitScorePayload;
   queuedAt: string;
 }
@@ -292,6 +293,7 @@ let inFlightScoreFlush: Promise<{
 }> | null = null;
 
 function enqueuePendingScore(payload: SubmitScorePayload): Promise<void> {
+  const id = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   scoreQueueChain = scoreQueueChain
     .then(async () => {
       const existing =
@@ -299,7 +301,7 @@ function enqueuePendingScore(payload: SubmitScorePayload): Promise<void> {
       const list = Array.isArray(existing) ? existing : [];
       const next = [
         ...list,
-        { payload, queuedAt: new Date().toISOString() },
+        { id, payload, queuedAt: new Date().toISOString() },
       ].slice(-MAX_PENDING_SCORES);
       await saveJson(PENDING_SCORES_KEY, next);
     })
@@ -307,6 +309,31 @@ function enqueuePendingScore(payload: SubmitScorePayload): Promise<void> {
       // Non-fatal storage error
     });
   return scoreQueueChain;
+}
+
+function removeProcessedScores(processedIds: Set<string>): Promise<number> {
+  let remainingCount = 0;
+  scoreQueueChain = scoreQueueChain
+    .then(async () => {
+      const latest =
+        (await loadRawJson<PendingScoreEntry[]>(PENDING_SCORES_KEY)) ?? [];
+      const list = Array.isArray(latest) ? latest : [];
+      const remaining = list
+        .filter((entry, idx) => {
+          const key = entry?.id ?? `legacy-${idx}`;
+          return !processedIds.has(key);
+        })
+        .slice(-MAX_PENDING_SCORES);
+      remainingCount = remaining.length;
+      await saveJson(
+        PENDING_SCORES_KEY,
+        remaining.length > 0 ? remaining : null
+      );
+    })
+    .catch(() => {
+      // Non-fatal storage error
+    });
+  return scoreQueueChain.then(() => remainingCount);
 }
 
 export async function getPendingLeaderboardScoreCount(): Promise<number> {
@@ -347,13 +374,14 @@ export async function flushPendingLeaderboardScores(options?: {
       }
 
       let flushed = 0;
-      let offset = 0;
+      const processedIds = new Set<string>();
       const badgeSet = new Set<ChampionBadgeId>();
 
       for (let i = 0; i < existing.length; i++) {
         const entry = existing[i];
+        const entryKey = entry?.id ?? `legacy-${i}`;
         if (!entry || !entry.payload) {
-          offset = i + 1;
+          processedIds.add(entryKey);
           continue;
         }
         const payload = latestHandle
@@ -362,34 +390,25 @@ export async function flushPendingLeaderboardScores(options?: {
         const outcome = await postScoreSubmission(payload, baseUrl);
         if (outcome.kind === 'ok') {
           flushed += 1;
-          offset = i + 1;
+          processedIds.add(entryKey);
           for (const b of outcome.data.badges ?? []) {
             badgeSet.add(b);
           }
         } else if (outcome.kind === 'permanent_error') {
-          offset = i + 1;
+          processedIds.add(entryKey);
         } else {
           break;
         }
       }
 
-      await scoreQueueChain;
-      const latest =
-        (await loadRawJson<PendingScoreEntry[]>(PENDING_SCORES_KEY)) ?? [];
-      const newlyAdded = Array.isArray(latest)
-        ? latest.slice(existing.length)
-        : [];
-      const remaining = [...existing.slice(offset), ...newlyAdded].slice(
-        -MAX_PENDING_SCORES
-      );
-      await saveJson(
-        PENDING_SCORES_KEY,
-        remaining.length > 0 ? remaining : null
-      );
+      const remaining =
+        processedIds.size > 0
+          ? await removeProcessedScores(processedIds)
+          : await getPendingLeaderboardScoreCount();
 
       return {
         flushed,
-        remaining: remaining.length,
+        remaining,
         badges: Array.from(badgeSet),
       };
     } catch {
@@ -451,11 +470,16 @@ let inFlightHandleFlush: Promise<boolean> | null = null;
 export async function flushPendingHandleSync(
   baseUrl: string = DEFAULT_LEADERBOARD_BASE_URL
 ): Promise<boolean> {
-  if (typeof fetch !== 'function') return false;
+  if (shouldSkipLeaderboardWrite()) return true;
   if (inFlightHandleFlush) return inFlightHandleFlush;
 
   inFlightHandleFlush = (async () => {
     try {
+      if (await isOwnerDevice()) {
+        await saveJson(PENDING_HANDLE_SYNC_KEY, null);
+        return true;
+      }
+
       const pending = await loadRawJson<PendingHandleSync>(
         PENDING_HANDLE_SYNC_KEY
       );
@@ -496,7 +520,8 @@ export async function syncPlayerHandle(
   handle: string,
   baseUrl: string = DEFAULT_LEADERBOARD_BASE_URL
 ): Promise<boolean> {
-  if (typeof fetch !== 'function') return false;
+  if (shouldSkipLeaderboardWrite()) return false;
+  if (await isOwnerDevice()) return false;
   const outcome = await postHandleSync(playerId, handle, baseUrl);
   if (outcome === 'ok') {
     const current = await loadRawJson<PendingHandleSync>(

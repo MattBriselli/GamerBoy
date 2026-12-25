@@ -40,18 +40,21 @@ export function AdBanner({
     gma: null,
     failed: false,
   });
-  const [retryCount, setRetryCount] = useState(0);
+  const [mountNonce, setMountNonce] = useState(0);
   const [recoveryEpoch, setRecoveryEpoch] = useState(0);
   const [temporarilyHidden, setTemporarilyHidden] = useState(false);
 
+  const retryCountRef = useRef(0);
   const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const sdkFailedRef = useRef(false);
+  const canRequestAdsRef = useRef(false);
   const temporarilyHiddenRef = useRef(false);
   const prevRetryTriggerRef = useRef<string | number | undefined>(retryTrigger);
 
   useEffect(() => {
     sdkFailedRef.current = sdkState.failed;
-  }, [sdkState.failed]);
+    canRequestAdsRef.current = sdkState.canRequestAds;
+  }, [sdkState.failed, sdkState.canRequestAds]);
 
   useEffect(() => {
     temporarilyHiddenRef.current = temporarilyHidden;
@@ -65,10 +68,17 @@ export function AdBanner({
   }, []);
 
   const triggerOfflineRecovery = useCallback(() => {
-    if (!sdkFailedRef.current && !temporarilyHiddenRef.current) return;
+    if (
+      !sdkFailedRef.current &&
+      !temporarilyHiddenRef.current &&
+      canRequestAdsRef.current
+    ) {
+      return;
+    }
     clearRetryTimer();
-    setRetryCount(0);
+    retryCountRef.current = 0;
     setTemporarilyHidden(false);
+    setMountNonce((n) => n + 1);
     setRecoveryEpoch((e) => e + 1);
   }, [clearRetryTimer]);
 
@@ -162,14 +172,14 @@ export function AdBanner({
       ]}
     >
       <NativeBannerAd
-        key={`banner-${recoveryEpoch}-${retryCount}`}
+        key={`banner-${recoveryEpoch}-${mountNonce}`}
         unitId={unitId}
         size={BannerAdSize.ANCHORED_ADAPTIVE_BANNER}
         requestOptions={{
           requestNonPersonalizedAdsOnly: !sdkState.personalized,
         }}
         onAdLoaded={() => {
-          setRetryCount(0);
+          retryCountRef.current = 0;
           if (!__DEV__) {
             trackAdEvent(appId, 'banner_loaded', placement);
           }
@@ -190,12 +200,14 @@ export function AdBanner({
           }
           // Collapse cleanly and retry after a backoff so offline/no-fill sessions recover
           setTemporarilyHidden(true);
-          if (retryCount < MAX_BANNER_RETRIES) {
+          const attempt = retryCountRef.current;
+          if (attempt < MAX_BANNER_RETRIES) {
             clearRetryTimer();
             retryTimerRef.current = setTimeout(() => {
-              setRetryCount((c) => c + 1);
+              retryCountRef.current = attempt + 1;
+              setMountNonce((n) => n + 1);
               setTemporarilyHidden(false);
-            }, BANNER_RETRY_DELAY_MS * (retryCount + 1));
+            }, BANNER_RETRY_DELAY_MS * (attempt + 1));
           }
         }}
       />

@@ -123,16 +123,23 @@ export function StyleModal({
               },
             ]}
           >
-            <View>
-              <Text style={[styles.headerTitle, { color: theme.textPrimary }]}>
+            <View style={{ flex: 1, marginRight: 10 }}>
+              <Text
+                style={[styles.headerTitle, { color: theme.textPrimary }]}
+                numberOfLines={1}
+              >
                 Deck &amp; Table Style
               </Text>
-              <Text style={[styles.headerSub, { color: theme.textMuted }]}>
+              <Text
+                style={[styles.headerSub, { color: theme.textMuted }]}
+                numberOfLines={1}
+              >
                 Customize card faces, backs &amp; felt
               </Text>
             </View>
             <Pressable
               onPress={onClose}
+              hitSlop={8}
               style={[styles.closeBtn, { backgroundColor: theme.accent }]}
             >
               <Text style={[styles.closeBtnText, { color: theme.accentText }]}>

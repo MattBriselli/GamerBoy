@@ -20,6 +20,7 @@ export interface UserSettings {
   cardBackId: CardBackId;
   cardFaceId: CardFaceId;
   hapticsEnabled: boolean;
+  soundEnabled: boolean;
   victoryCascadeEnabled: boolean;
   showTimerAndScore: boolean;
   dailyReminderEnabled: boolean;
@@ -41,6 +42,7 @@ export interface PlayerStats {
   unlockedAchievements: string[];
   championBadges: string[];
   reviewPromptHandled: boolean;
+  hasSeenGestureTip: boolean;
 }
 
 export const DEFAULT_SETTINGS: UserSettings = {
@@ -49,6 +51,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   cardBackId: 'match',
   cardFaceId: 'classic',
   hapticsEnabled: true,
+  soundEnabled: true,
   victoryCascadeEnabled: true,
   showTimerAndScore: true,
   dailyReminderEnabled: false,
@@ -70,6 +73,7 @@ export const DEFAULT_STATS: PlayerStats = {
   unlockedAchievements: [],
   championBadges: [],
   reviewPromptHandled: false,
+  hasSeenGestureTip: false,
 };
 
 export function loadSettings(): Promise<UserSettings> {
@@ -84,8 +88,27 @@ export function loadStats(): Promise<PlayerStats> {
   return loadJson(KEYS.STATS, DEFAULT_STATS);
 }
 
+const VALID_SUITS = new Set(['spades', 'hearts', 'clubs', 'diamonds']);
+const VALID_COLORS = new Set(['red', 'black']);
+const VALID_DEAL_TYPES = new Set(['standard', 'winning', 'daily']);
+const PERSISTED_UNDO_LIMIT = 50;
+
+let statsWriteChain: Promise<void> = Promise.resolve();
+let statsWriteSeq = 0;
+let activeGameWriteChain: Promise<void> = Promise.resolve();
+let activeGameWriteSeq = 0;
+
 export function saveStats(stats: PlayerStats): Promise<void> {
-  return saveJson(KEYS.STATS, stats);
+  const seq = ++statsWriteSeq;
+  statsWriteChain = statsWriteChain
+    .then(() => {
+      if (seq !== statsWriteSeq) return;
+      return saveJson(KEYS.STATS, stats);
+    })
+    .catch(() => {
+      // Non-fatal storage error
+    });
+  return statsWriteChain;
 }
 
 function isValidCard(raw: unknown): boolean {
@@ -93,12 +116,47 @@ function isValidCard(raw: unknown): boolean {
   const c = raw as Record<string, unknown>;
   return (
     typeof c.id === 'string' &&
+    c.id.length > 0 &&
     typeof c.suit === 'string' &&
+    VALID_SUITS.has(c.suit) &&
+    typeof c.color === 'string' &&
+    VALID_COLORS.has(c.color) &&
     typeof c.rank === 'number' &&
+    Number.isInteger(c.rank) &&
     c.rank >= 1 &&
     c.rank <= 13 &&
     typeof c.faceUp === 'boolean'
   );
+}
+
+function isValidDeckSnapshot(raw: unknown): boolean {
+  if (!raw || typeof raw !== 'object') return false;
+  const s = raw as Record<string, unknown>;
+  if (
+    !Array.isArray(s.stock) ||
+    !Array.isArray(s.waste) ||
+    !Array.isArray(s.foundations) ||
+    s.foundations.length !== 4 ||
+    !s.foundations.every(Array.isArray) ||
+    !Array.isArray(s.tableau) ||
+    s.tableau.length !== 7 ||
+    !s.tableau.every(Array.isArray)
+  ) {
+    return false;
+  }
+  const allCards = [
+    ...s.stock,
+    ...s.waste,
+    ...(s.foundations as unknown[][]).flat(),
+    ...(s.tableau as unknown[][]).flat(),
+  ];
+  if (allCards.length !== 52 || !allCards.every(isValidCard)) {
+    return false;
+  }
+  const uniqueIds = new Set(
+    allCards.map((c) => (c as { id: string }).id)
+  );
+  return uniqueIds.size === 52;
 }
 
 function clampNonNegInt(val: unknown): number {
@@ -112,28 +170,25 @@ export async function loadActiveGame(): Promise<GameState | null> {
     !parsed ||
     typeof parsed !== 'object' ||
     parsed.isWon ||
-    !Array.isArray(parsed.stock) ||
-    !Array.isArray(parsed.waste) ||
-    !Array.isArray(parsed.foundations) ||
-    parsed.foundations.length !== 4 ||
-    !parsed.foundations.every(Array.isArray) ||
-    !Array.isArray(parsed.tableau) ||
-    parsed.tableau.length !== 7 ||
-    !parsed.tableau.every(Array.isArray) ||
-    (parsed.drawMode !== 1 && parsed.drawMode !== 3)
+    (parsed.drawMode !== 1 && parsed.drawMode !== 3) ||
+    typeof parsed.dealType !== 'string' ||
+    !VALID_DEAL_TYPES.has(parsed.dealType) ||
+    !isValidDeckSnapshot(parsed)
   ) {
     return null;
   }
 
-  const allCards = [
-    ...parsed.stock,
-    ...parsed.waste,
-    ...parsed.foundations.flat(),
-    ...parsed.tableau.flat(),
-  ];
-  if (allCards.length !== 52 || !allCards.every(isValidCard)) {
-    return null;
-  }
+  const validHistory = Array.isArray(parsed.history)
+    ? parsed.history
+        .slice(-PERSISTED_UNDO_LIMIT)
+        .filter((snap) => isValidDeckSnapshot(snap))
+        .map((snap) => ({
+          ...snap,
+          score: clampNonNegInt(snap.score),
+          moves: clampNonNegInt(snap.moves),
+          recycleCount: clampNonNegInt(snap.recycleCount),
+        }))
+    : [];
 
   return {
     ...parsed,
@@ -143,17 +198,26 @@ export async function loadActiveGame(): Promise<GameState | null> {
     recycleCount: clampNonNegInt(parsed.recycleCount),
     elapsedSeconds: clampNonNegInt(parsed.elapsedSeconds),
     isWon: false,
-    history: Array.isArray(parsed.history) ? parsed.history.slice(-80) : [],
+    history: validHistory,
   };
 }
 
 export function saveActiveGame(game: GameState | null): Promise<void> {
-  if (!game || game.isWon) {
-    return saveJson(KEYS.ACTIVE_GAME, null);
-  }
-  const compact: GameState = {
-    ...game,
-    history: game.history.slice(-80),
-  };
-  return saveJson(KEYS.ACTIVE_GAME, compact);
+  const seq = ++activeGameWriteSeq;
+  activeGameWriteChain = activeGameWriteChain
+    .then(() => {
+      if (seq !== activeGameWriteSeq) return;
+      if (!game || game.isWon) {
+        return saveJson(KEYS.ACTIVE_GAME, null);
+      }
+      const compact: GameState = {
+        ...game,
+        history: game.history.slice(-PERSISTED_UNDO_LIMIT),
+      };
+      return saveJson(KEYS.ACTIVE_GAME, compact);
+    })
+    .catch(() => {
+      // Non-fatal storage error
+    });
+  return activeGameWriteChain;
 }

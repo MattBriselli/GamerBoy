@@ -494,6 +494,7 @@ async function handleAppTelemetry(request, env) {
     }
   } catch (err) {
     console.error(JSON.stringify({ event: 'app_telemetry_failed', error: String(err) }));
+    return jsonResponse({ ok: false, error: 'Telemetry temporarily unavailable' }, 503);
   }
 
   return jsonResponse({ ok: true, recorded: stmts.length }, 202);

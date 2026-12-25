@@ -42,6 +42,7 @@ export interface GameBoardProps {
   leftHanded?: boolean;
   activeHint: HintSuggestion | null;
   elevatedIds: ReadonlySet<string>;
+  shakeEvent?: { cardIds: string[]; tick: number } | null;
   onElevateIds: (ids: string[]) => void;
   onStockPress: () => void;
   onSmartTap: (from: PileLocation) => void;
@@ -53,6 +54,7 @@ interface CardAnimController {
   y: Animated.Value;
   scale: Animated.Value;
   flipScaleX: Animated.Value;
+  shakeX: Animated.Value;
   currentX: number;
   currentY: number;
   initialized: boolean;
@@ -78,6 +80,7 @@ function createAnimControllers(): Record<string, CardAnimController> {
       y: new Animated.Value(0),
       scale: new Animated.Value(1),
       flipScaleX: new Animated.Value(1),
+      shakeX: new Animated.Value(0),
       currentX: 0,
       currentY: 0,
       initialized: false,
@@ -226,6 +229,7 @@ export const GameBoard = memo(function GameBoard({
   leftHanded = false,
   activeHint,
   elevatedIds,
+  shakeEvent,
   onElevateIds,
   onStockPress,
   onSmartTap,
@@ -282,6 +286,30 @@ export const GameBoard = memo(function GameBoard({
   const prevLayoutKeyRef = useRef<string | null>(null);
   const prevDealKeyRef = useRef<string | null>(null);
 
+  // Subtle horizontal wiggle when a player taps a locked card or stack with no legal move
+  useEffect(() => {
+    if (!shakeEvent || shakeEvent.cardIds.length === 0) return;
+    const animations: Animated.CompositeAnimation[] = [];
+    for (const id of shakeEvent.cardIds) {
+      const ctrl = animControllers[id];
+      if (!ctrl) continue;
+      ctrl.shakeX.stopAnimation();
+      ctrl.shakeX.setValue(0);
+      animations.push(
+        Animated.sequence([
+          Animated.timing(ctrl.shakeX, { toValue: 6, duration: 38, useNativeDriver: USE_NATIVE_DRIVER }),
+          Animated.timing(ctrl.shakeX, { toValue: -6, duration: 42, useNativeDriver: USE_NATIVE_DRIVER }),
+          Animated.timing(ctrl.shakeX, { toValue: 4, duration: 38, useNativeDriver: USE_NATIVE_DRIVER }),
+          Animated.timing(ctrl.shakeX, { toValue: -3, duration: 36, useNativeDriver: USE_NATIVE_DRIVER }),
+          Animated.timing(ctrl.shakeX, { toValue: 0, duration: 32, useNativeDriver: USE_NATIVE_DRIVER }),
+        ])
+      );
+    }
+    if (animations.length > 0) {
+      Animated.parallel(animations).start();
+    }
+  }, [shakeEvent, animControllers]);
+
   // Synchronize persistent card Animated.Values whenever poses or layout update
   useLayoutEffect(() => {
     if (!layout) return;
@@ -324,10 +352,12 @@ export const GameBoard = memo(function GameBoard({
         ctrl.y.stopAnimation();
         ctrl.scale.stopAnimation();
         ctrl.flipScaleX.stopAnimation();
+        ctrl.shakeX.stopAnimation();
         ctrl.x.setValue(pose.x);
         ctrl.y.setValue(pose.y);
         ctrl.scale.setValue(1);
         ctrl.flipScaleX.setValue(1);
+        ctrl.shakeX.setValue(0);
         ctrl.currentX = pose.x;
         ctrl.currentY = pose.y;
         ctrl.lastFaceUp = card.faceUp;
@@ -339,8 +369,12 @@ export const GameBoard = memo(function GameBoard({
       if (isFreshDeal) {
         ctrl.x.stopAnimation();
         ctrl.y.stopAnimation();
+        ctrl.scale.stopAnimation();
+        ctrl.flipScaleX.stopAnimation();
+        ctrl.shakeX.stopAnimation();
         ctrl.scale.setValue(1);
         ctrl.flipScaleX.setValue(1);
+        ctrl.shakeX.setValue(0);
         ctrl.lastFaceUp = card.faceUp;
 
         if (pose.zone === 'tableau') {
@@ -407,6 +441,9 @@ export const GameBoard = memo(function GameBoard({
           }),
         ]).start();
       } else {
+        ctrl.x.stopAnimation();
+        ctrl.y.stopAnimation();
+        ctrl.scale.stopAnimation();
         ctrl.x.setValue(pose.x);
         ctrl.y.setValue(pose.y);
         ctrl.scale.setValue(1);
@@ -478,7 +515,15 @@ export const GameBoard = memo(function GameBoard({
               ctrl.x.stopAnimation();
               ctrl.y.stopAnimation();
               ctrl.scale.stopAnimation();
-              ctrl.scale.setValue(1.04);
+              ctrl.shakeX.stopAnimation();
+              ctrl.shakeX.setValue(0);
+              Animated.spring(ctrl.scale, {
+                toValue: 1.06,
+                damping: 18,
+                stiffness: 340,
+                mass: 0.45,
+                useNativeDriver: USE_NATIVE_DRIVER,
+              }).start();
             }
           }
           setDraggingIds(ids);
@@ -601,11 +646,16 @@ export const GameBoard = memo(function GameBoard({
           for (const b of active.basePositions) {
             const ctrl = animControllers[b.id];
             if (!ctrl) continue;
+            ctrl.x.stopAnimation();
+            ctrl.y.stopAnimation();
+            ctrl.scale.stopAnimation();
+            ctrl.shakeX.stopAnimation();
             ctrl.currentX = b.x;
             ctrl.currentY = b.y;
             ctrl.x.setValue(b.x);
             ctrl.y.setValue(b.y);
             ctrl.scale.setValue(1);
+            ctrl.shakeX.setValue(0);
           }
         }
       },
@@ -628,12 +678,17 @@ export const GameBoard = memo(function GameBoard({
 
   const hintedCardIds = useMemo(() => {
     const set = new Set<string>();
-    if (!activeHint) return set;
+    if (!activeHint?.from) return set;
     const f = activeHint.from;
     if (f.zone === 'stock' && game.stock.length > 0) {
       set.add(game.stock[game.stock.length - 1].id);
     } else if (f.zone === 'waste' && game.waste.length > 0) {
       set.add(game.waste[game.waste.length - 1].id);
+    } else if (f.zone === 'foundation' && f.index !== undefined) {
+      const pile = game.foundations[f.index];
+      if (pile && pile.length > 0) {
+        set.add(pile[pile.length - 1].id);
+      }
     } else if (f.zone === 'tableau' && f.index !== undefined) {
       const pile = game.tableau[f.index];
       const start = f.cardIndex ?? pile.length - 1;
@@ -649,7 +704,7 @@ export const GameBoard = memo(function GameBoard({
     return activeHint?.to?.zone === zone && activeHint?.to?.index === index;
   };
 
-  const stockHinted = activeHint?.from.zone === 'stock';
+  const stockHinted = activeHint?.from?.zone === 'stock';
 
   return (
     <View style={styles.outerWrapper} onLayout={handleLayout}>
@@ -792,12 +847,14 @@ export const GameBoard = memo(function GameBoard({
               const fPile = game.foundations[pose.pileIndex];
               buried = pose.zOrder - 40 < fPile.length - 2;
             } else if (pose.zone === 'waste') {
-              const visCount = game.drawMode === 3 ? 3 : 2;
+              // Keep 6-card buffer in Draw 3 so outgoing waste fan stays visible while new 3 cards fly in
+              const visCount = game.drawMode === 3 ? 6 : 2;
               buried = pose.zOrder - 10 < game.waste.length - visCount;
             }
 
             const isDragging = draggingSet.has(card.id);
             const isElevated = elevatedIds.has(card.id);
+            const isOccluded = buried && !isElevated && !isDragging;
             const zIndex = isDragging
               ? 1000 + pose.zOrder
               : isElevated
@@ -815,9 +872,10 @@ export const GameBoard = memo(function GameBoard({
                   width: metrics.cardWidth,
                   height: metrics.cardHeight,
                   zIndex,
-                  opacity: buried && !isElevated ? 0 : 1,
+                  opacity: isOccluded ? 0 : 1,
                   transform: [
                     { translateX: ctrl.x },
+                    { translateX: ctrl.shakeX },
                     { translateY: ctrl.y },
                     { scale: ctrl.scale },
                     { scaleX: ctrl.flipScaleX },
@@ -831,6 +889,7 @@ export const GameBoard = memo(function GameBoard({
                   theme={theme}
                   highlighted={hintedCardIds.has(card.id)}
                   selected={isDragging}
+                  simplified={isOccluded}
                 />
               </Animated.View>
             );

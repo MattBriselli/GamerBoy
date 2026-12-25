@@ -9,6 +9,10 @@ import {
 import { LinearGradient } from 'expo-linear-gradient';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AppTheme, formatLocalDate } from '@gamerboy/core';
+import {
+  computeDailyChallengeStreak,
+  getMonthlyMedal,
+} from '../engine/dailyStats';
 import { DrawMode } from '../engine/types';
 import { PlayerStats } from '../storage/persistence';
 
@@ -94,6 +98,16 @@ export function DailyScreen({
     [stats.completedDailyDates, monthPrefix]
   );
 
+  const dailyStreak = useMemo(
+    () => computeDailyChallengeStreak(stats.completedDailyDates, todayStr),
+    [stats.completedDailyDates, todayStr]
+  );
+
+  const monthlyMedal = useMemo(
+    () => getMonthlyMedal(monthlyCompletedCount, calendarCells.daysInMonth),
+    [monthlyCompletedCount, calendarCells.daysInMonth]
+  );
+
   const canGoPrevMonth = viewYear > 2024 || (viewYear === 2024 && viewMonth > 0);
   const canGoNextMonth =
     viewYear < todayYear ||
@@ -133,6 +147,7 @@ export function DailyScreen({
         >
           <Pressable
             onPress={onBack}
+            hitSlop={8}
             style={[
               styles.backBtn,
               { backgroundColor: theme.surfaceElevated, borderColor: theme.surfaceBorder },
@@ -185,6 +200,65 @@ export function DailyScreen({
                 ]}
               />
             </View>
+
+            {/* Daily Streak + Monthly Medal Row */}
+            <View style={styles.metaBadgesRow}>
+              <View
+                style={[
+                  styles.metaPill,
+                  {
+                    backgroundColor: theme.accentSoft,
+                    borderColor: theme.surfaceBorder,
+                  },
+                ]}
+              >
+                <Text style={[styles.metaPillText, { color: theme.accent }]}>
+                  🔥 {dailyStreak.current}-Day Streak
+                  {dailyStreak.best > dailyStreak.current
+                    ? ` • Best ${dailyStreak.best}`
+                    : ''}
+                </Text>
+              </View>
+
+              <View
+                style={[
+                  styles.metaPill,
+                  {
+                    backgroundColor:
+                      monthlyMedal.tier !== 'none'
+                        ? theme.accentSoft
+                        : theme.slotBg,
+                    borderColor:
+                      monthlyMedal.tier !== 'none'
+                        ? theme.accent
+                        : theme.surfaceBorder,
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.metaPillText,
+                    {
+                      color:
+                        monthlyMedal.tier !== 'none'
+                          ? theme.accent
+                          : theme.textSecondary,
+                    },
+                  ]}
+                >
+                  {monthlyMedal.icon}{' '}
+                  {monthlyMedal.tier !== 'none'
+                    ? monthlyMedal.label
+                    : `${Math.max(0, (monthlyMedal.nextTarget ?? 10) - monthlyCompletedCount)} to Bronze`}
+                  {monthlyMedal.tier !== 'none' &&
+                  monthlyMedal.nextTarget !== null &&
+                  monthlyMedal.nextLabel
+                    ? ` • ${Math.max(0, monthlyMedal.nextTarget - monthlyCompletedCount)} to ${monthlyMedal.nextLabel}`
+                    : ''}
+                </Text>
+              </View>
+            </View>
+
             <Text style={[styles.progressHint, { color: theme.textMuted }]}>
               Every player receives the exact same solvable deal for each date.
             </Text>
@@ -202,6 +276,7 @@ export function DailyScreen({
               <Pressable
                 onPress={handlePrevMonth}
                 disabled={!canGoPrevMonth}
+                hitSlop={8}
                 style={[styles.monthArrow, !canGoPrevMonth && { opacity: 0.25 }]}
               >
                 <Text style={[styles.monthArrowText, { color: theme.textPrimary }]}>
@@ -214,6 +289,7 @@ export function DailyScreen({
               <Pressable
                 onPress={handleNextMonth}
                 disabled={!canGoNextMonth}
+                hitSlop={8}
                 style={[styles.monthArrow, !canGoNextMonth && { opacity: 0.25 }]}
               >
                 <Text style={[styles.monthArrowText, { color: theme.textPrimary }]}>
@@ -272,7 +348,9 @@ export function DailyScreen({
                         >
                           {isDone ? (
                             <>
-                              <Text style={{ fontSize: 12, lineHeight: 14 }}>👑</Text>
+                              <Text style={{ fontSize: 12, lineHeight: 14 }} allowFontScaling={false}>
+                                👑
+                              </Text>
                               <Text
                                 style={[
                                   styles.doneDayNumber,
@@ -282,6 +360,7 @@ export function DailyScreen({
                                       : theme.accent,
                                   },
                                 ]}
+                                allowFontScaling={false}
                               >
                                 {cell.day}
                               </Text>
@@ -296,6 +375,7 @@ export function DailyScreen({
                                     : theme.textPrimary,
                                 },
                               ]}
+                              allowFontScaling={false}
                             >
                               {cell.day}
                             </Text>
@@ -411,6 +491,22 @@ const styles = StyleSheet.create({
   progressFill: {
     height: '100%',
     borderRadius: 999,
+  },
+  metaBadgesRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginTop: 10,
+  },
+  metaPill: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+    borderWidth: 1,
+  },
+  metaPillText: {
+    fontSize: 11,
+    fontWeight: '800',
   },
   progressHint: {
     fontSize: 11,

@@ -47,9 +47,11 @@ export function FeedbackModal({
   const [sent, setSent] = useState(false);
   const [sentQueued, setSentQueued] = useState(false);
   const sessionRef = useRef(0);
+  const submittingRef = useRef(false);
 
   const handleClose = () => {
     sessionRef.current += 1;
+    submittingRef.current = false;
     setSubmitting(false);
     setErrorMsg(null);
     if (sent) {
@@ -62,6 +64,7 @@ export function FeedbackModal({
   };
 
   const handleSubmit = async () => {
+    if (submittingRef.current) return;
     const trimmed = message.trim();
     if (trimmed.length < 3) {
       setErrorMsg('Please write at least a few words before sending.');
@@ -69,6 +72,7 @@ export function FeedbackModal({
     }
 
     const activeSession = sessionRef.current;
+    submittingRef.current = true;
     setSubmitting(true);
     setErrorMsg(null);
     const result = await submitFeedback({
@@ -79,6 +83,7 @@ export function FeedbackModal({
       contact: contact.trim() || undefined,
       extra: extraContext,
     });
+    submittingRef.current = false;
     if (activeSession !== sessionRef.current) return;
     setSubmitting(false);
 
@@ -167,7 +172,7 @@ export function FeedbackModal({
                     style={[styles.sentSub, { color: theme.textSecondary }]}
                   >
                     {sentQueued
-                      ? `You're offline right now, so we saved your note on this device. It will send automatically the next time you're back online.`
+                      ? `We couldn't reach the server right now, so your note is saved on this device and will send automatically once you're connected.`
                       : `Thanks for helping make ${appName} better. Your note went straight into Matt's tracker.`}
                   </Text>
                   <Pressable

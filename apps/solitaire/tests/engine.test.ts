@@ -1,5 +1,10 @@
 import { AchievementStats, evaluateAchievements } from '../src/engine/achievements';
 import {
+  computeDailyChallengeStreak,
+  findNextUncompletedDailyDate,
+  getMonthlyMedal,
+} from '../src/engine/dailyStats';
+import {
   computeAllCardPoses,
   computeBoardMetrics,
 } from '../src/components/boardGeometry';
@@ -11,6 +16,7 @@ import {
   executeMove,
   findHint,
   findSmartMoveForLocation,
+  hasConstructiveMoves,
   rescueShuffleStock,
   stepAutoComplete,
   undoMove,
@@ -333,6 +339,148 @@ runTest('Studio Handle and Player ID generators satisfy leaderboard validation r
   const pid = generatePlayerId();
   expect(isValidPlayerId(pid), `generated playerId "${pid}" is valid`);
   expect(!isValidPlayerId('short'), 'rejects too-short playerId');
+});
+
+runTest('Smart-Tap routes Aces to matching suit watermark slots and Unlimited Undo exceeds 100 moves', () => {
+  const base = dealKlondike({ seed: 77, drawMode: 1, dealType: 'standard' });
+  base.foundations = [[], [], [], []];
+
+  const heartsAce: Card = { id: 'hearts-1', suit: 'hearts', rank: 1, color: 'red', faceUp: true };
+  const clubsAce: Card = { id: 'clubs-1', suit: 'clubs', rank: 1, color: 'black', faceUp: true };
+  const diamondsAce: Card = { id: 'diamonds-1', suit: 'diamonds', rank: 1, color: 'red', faceUp: true };
+
+  base.waste = [heartsAce];
+  const hDest = findSmartMoveForLocation(base, { zone: 'waste' });
+  expect(hDest?.zone === 'foundation' && hDest.index === 1, 'Ace of Hearts routes to slot 1');
+
+  base.waste = [clubsAce];
+  const cDest = findSmartMoveForLocation(base, { zone: 'waste' });
+  expect(cDest?.zone === 'foundation' && cDest.index === 2, 'Ace of Clubs routes to slot 2');
+
+  base.waste = [diamondsAce];
+  const dDest = findSmartMoveForLocation(base, { zone: 'waste' });
+  expect(dDest?.zone === 'foundation' && dDest.index === 3, 'Ace of Diamonds routes to slot 3');
+
+  // Verify undo history grows past the old 100-move cap
+  let state = dealKlondike({ seed: 42, drawMode: 1, dealType: 'standard' });
+  for (let i = 0; i < 125; i++) {
+    state = drawOrRecycleStock(state);
+  }
+  expect(state.history.length === 125, `undo history retains 125 moves (got ${state.history.length})`);
+});
+
+runTest('Dead-End Detection accurately catches stuck boards and reachable Draw-3 Stock plays', () => {
+  const mk = (suit: Card['suit'], rank: Card['rank'], faceUp = true): Card => ({
+    id: `${suit}-${rank}`,
+    suit,
+    rank,
+    color: suit === 'hearts' || suit === 'diamonds' ? 'red' : 'black',
+    faceUp,
+  });
+
+  // Completely deadlocked board: all 7 columns blocked by mismatched ranks, stock has unplayable 6s/8s
+  const stuck: GameState = {
+    seed: 1,
+    drawMode: 3,
+    dealType: 'standard',
+    stock: [mk('spades', 8, false), mk('clubs', 8, false), mk('hearts', 8, false)],
+    waste: [mk('diamonds', 8, true)],
+    foundations: [[], [], [], []],
+    tableau: [
+      [mk('spades', 4)],
+      [mk('clubs', 4)],
+      [mk('hearts', 4)],
+      [mk('diamonds', 4)],
+      [mk('spades', 6)],
+      [mk('clubs', 6)],
+      [mk('hearts', 6)],
+    ],
+    score: 0,
+    moves: 10,
+    recycleCount: 1,
+    elapsedSeconds: 30,
+    isWon: false,
+    history: [],
+  };
+
+  expect(!hasConstructiveMoves(stuck), 'stuck board reports no constructive moves');
+  expect(findHint(stuck) === null, 'findHint returns null instead of looping stock on dead-end');
+
+  // Put a playable Ace reachable on a Draw-3 pull (index 0 of 3-card stock -> 3rd card popped -> top of waste)
+  const recoverable: GameState = {
+    ...stuck,
+    stock: [mk('spades', 1, false), mk('clubs', 8, false), mk('hearts', 8, false)],
+  };
+  expect(hasConstructiveMoves(recoverable), 'detects playable Ace reachable in Draw-3 stock');
+  const hint = findHint(recoverable);
+  expect(hint !== null && hint.from?.zone === 'stock', 'findHint suggests stock when playable card is reachable');
+
+  // Constructive Foundation -> Tableau rescue: pulling 5♥ onto 6♠ unlocks 4♣ (revealing face-down card)
+  const foundationRescue: GameState = {
+    ...stuck,
+    stock: [],
+    waste: [],
+    foundations: [
+      [],
+      [mk('hearts', 1), mk('hearts', 2), mk('hearts', 3), mk('hearts', 4), mk('hearts', 5)],
+      [mk('clubs', 1), mk('clubs', 2)],
+      [],
+    ],
+    tableau: [
+      [mk('diamonds', 3, false), mk('clubs', 4, true)],
+      [mk('spades', 6, true)],
+      [mk('clubs', 9, true)],
+      [mk('spades', 9, true)],
+      [mk('hearts', 9, true)],
+      [mk('diamonds', 9, true)],
+      [mk('clubs', 11, true)],
+    ],
+  };
+  expect(hasConstructiveMoves(foundationRescue), 'detects constructive Foundation -> Tableau pull');
+  const pullHint = findHint(foundationRescue);
+  expect(
+    pullHint !== null && pullHint.from?.zone === 'foundation' && pullHint.to?.zone === 'tableau',
+    'findHint suggests constructive Foundation -> Tableau rescue'
+  );
+});
+
+runTest('Daily Challenge streaks, monthly medals, and next missed daily date compute accurately', () => {
+  const streakActive = computeDailyChallengeStreak(
+    ['2026-12-20', '2026-12-21', '2026-12-23', '2026-12-24', '2026-12-25'],
+    '2026-12-25'
+  );
+  expect(streakActive.current === 3 && streakActive.best === 3, 'counts consecutive streak ending today');
+
+  const streakAliveYesterday = computeDailyChallengeStreak(
+    ['2026-12-22', '2026-12-23', '2026-12-24'],
+    '2026-12-25'
+  );
+  expect(streakAliveYesterday.current === 3 && streakAliveYesterday.best === 3, 'keeps streak alive if yesterday done');
+
+  const streakBroken = computeDailyChallengeStreak(
+    ['2026-12-19', '2026-12-20', '2026-12-21', '2026-12-22'],
+    '2026-12-25'
+  );
+  expect(streakBroken.current === 0 && streakBroken.best === 4, 'resets current streak when 2+ days missed while preserving best');
+
+  // Impossible calendar dates must be rejected instead of rolling over into March
+  const invalidDates = computeDailyChallengeStreak(
+    ['2026-02-30', '2025-02-29', '2026-03-03'],
+    '2026-03-03'
+  );
+  expect(invalidDates.current === 1 && invalidDates.best === 1, 'ignores impossible calendar dates');
+
+  expect(getMonthlyMedal(9, 31).tier === 'none', '9 days = none');
+  expect(getMonthlyMedal(10, 31).tier === 'bronze', '10 days = bronze');
+  expect(getMonthlyMedal(20, 31).tier === 'silver', '20 days = silver');
+  expect(getMonthlyMedal(31, 31).tier === 'gold', 'full month = gold');
+
+  const nextMissed = findNextUncompletedDailyDate(
+    ['2026-12-25', '2026-12-24'],
+    '2026-12-25',
+    '2026-12-25'
+  );
+  expect(nextMissed === '2026-12-23', `next missed daily is 2026-12-23 (got ${nextMissed})`);
 });
 
 // Execute all tests

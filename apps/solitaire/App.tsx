@@ -40,6 +40,7 @@ import {
   AchievementDef,
   evaluateAchievements,
 } from './src/engine/achievements';
+import { findNextUncompletedDailyDate } from './src/engine/dailyStats';
 import { dealKlondike } from './src/engine/klondike';
 import { generateWinningSeed, getDailyWinningSeed } from './src/engine/solver';
 import { DealType, DrawMode, GameState } from './src/engine/types';
@@ -71,6 +72,7 @@ import {
   maybeRequestStoreReview,
   triggerImmediateStoreReview,
 } from './src/utils/storeReview';
+import { releaseCardSounds, warmCardSounds } from './src/utils/soundEffects';
 
 type ActiveRoute = 'home' | 'game' | 'daily';
 type PendingModal = 'feedback' | 'leaderboard' | null;
@@ -127,6 +129,10 @@ export default function App() {
   const [reviewPromptVisible, setReviewPromptVisible] = useState(false);
   const [newlyUnlockedBadges, setNewlyUnlockedBadges] = useState<AchievementDef[]>([]);
   const [lastWinWasHighScore, setLastWinWasHighScore] = useState(false);
+  const [lastWinRank, setLastWinRank] = useState<{
+    dailyRank: number;
+    dailyTotal: number;
+  } | null>(null);
 
   const settingsRef = useRef<UserSettings>(DEFAULT_SETTINGS);
   const statsRef = useRef<PlayerStats>(DEFAULT_STATS);
@@ -135,10 +141,14 @@ export default function App() {
   const routeRef = useRef<ActiveRoute>('home');
   const hydrationSucceededRef = useRef(false);
   const statsEpochRef = useRef(0);
+  const dealSeqRef = useRef(0);
   const reminderReqIdRef = useRef(0);
+  const rerollInFlightRef = useRef(false);
+  const liveSecondsGetterRef = useRef<(() => number) | null>(null);
   const pendingModalRef = useRef<PendingModal>(null);
   const modalFallbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const reviewPromptTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const victoryLeaderboardTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     activeGameRef.current = activeGame;
@@ -152,6 +162,10 @@ export default function App() {
     if (reviewPromptTimerRef.current) {
       clearTimeout(reviewPromptTimerRef.current);
       reviewPromptTimerRef.current = null;
+    }
+    if (victoryLeaderboardTimerRef.current) {
+      clearTimeout(victoryLeaderboardTimerRef.current);
+      victoryLeaderboardTimerRef.current = null;
     }
   }, []);
 
@@ -198,6 +212,7 @@ export default function App() {
   // Synchronous stats mutation helper (avoids React 19 state-updater side effects & stale refs)
   const commitStats = useCallback(
     (compute: (prev: PlayerStats) => PlayerStats | null) => {
+      if (!hydrationSucceededRef.current) return;
       const next = compute(statsRef.current);
       if (!next) return;
       statsRef.current = next;
@@ -236,11 +251,17 @@ export default function App() {
   );
 
   const handleRerollHandle = useCallback(async () => {
-    const next = await rerollPlayerHandle(identityRef.current ?? undefined);
-    identityRef.current = next;
-    setIdentity(next);
-    trackFeatureEvent('gb-solitaire', 'handle_reroll');
-    await syncPlayerHandle(next.playerId, next.handle);
+    if (rerollInFlightRef.current) return;
+    rerollInFlightRef.current = true;
+    try {
+      const next = await rerollPlayerHandle(identityRef.current ?? undefined);
+      identityRef.current = next;
+      setIdentity(next);
+      trackFeatureEvent('gb-solitaire', 'handle_reroll');
+      await syncPlayerHandle(next.playerId, next.handle);
+    } finally {
+      rerollInFlightRef.current = false;
+    }
   }, []);
 
   const markReviewPromptHandled = useCallback(() => {
@@ -252,6 +273,7 @@ export default function App() {
   }, [commitStats]);
 
   const syncOfflineQueues = useCallback(() => {
+    if (!hydrationSucceededRef.current) return;
     const epochAtSync = statsEpochRef.current;
     void sendGamerBoyActiveUserPings('gb-solitaire');
     void flushPendingGamerBoyTelemetry();
@@ -269,7 +291,7 @@ export default function App() {
       });
   }, [mergeChampionBadges]);
 
-  // Zero-ID active user pings, offline queue sync, midnight date refresh, immediate background flush & gamerboy://owner deep link
+  // Deep link handler, midnight date refresh, foreground offline sync & immediate background flush
   useEffect(() => {
     let active = true;
 
@@ -296,7 +318,6 @@ export default function App() {
       } catch {
         // Ignore linking errors
       }
-      syncOfflineQueues();
     })();
 
     const linkSub = Linking.addEventListener('url', ({ url }) => {
@@ -309,8 +330,17 @@ export default function App() {
         setTodayStr((prev) => (prev === freshToday ? prev : freshToday));
         syncOfflineQueues();
       } else if (hydrationSucceededRef.current) {
-        // Flush active game immediately before iOS suspends JS timers
-        void saveActiveGame(activeGameRef.current);
+        // Synchronously merge live timer seconds before iOS suspends JS timers
+        const cur = activeGameRef.current;
+        const liveSecs = liveSecondsGetterRef.current?.();
+        const toSave =
+          cur && !cur.isWon && typeof liveSecs === 'number'
+            ? { ...cur, elapsedSeconds: Math.max(cur.elapsedSeconds, liveSecs) }
+            : cur;
+        if (toSave && toSave !== cur) {
+          activeGameRef.current = toSave;
+        }
+        void saveActiveGame(toSave);
       }
     });
 
@@ -341,15 +371,24 @@ export default function App() {
           }
         }
 
-        // Backfill achievements for returning players with existing stats
+        // Backfill achievements & skip Deal #1 tip for returning players
         const { unlockedIds } = evaluateAchievements(loadedStats);
+        const autoMarkTip =
+          !loadedStats.hasSeenGestureTip && loadedStats.gamesStarted > 1;
         const reconciledStats: PlayerStats =
-          unlockedIds.length !== loadedStats.unlockedAchievements.length
-            ? { ...loadedStats, unlockedAchievements: unlockedIds }
+          unlockedIds.length !== loadedStats.unlockedAchievements.length ||
+          autoMarkTip
+            ? {
+                ...loadedStats,
+                unlockedAchievements: unlockedIds,
+                hasSeenGestureTip: loadedStats.hasSeenGestureTip || autoMarkTip,
+              }
             : loadedStats;
         if (reconciledStats !== loadedStats) {
           void saveStats(reconciledStats);
         }
+
+        warmCardSounds(reconciledSettings.soundEnabled ?? true);
 
         hydrationSucceededRef.current = true;
         settingsRef.current = reconciledSettings;
@@ -360,12 +399,15 @@ export default function App() {
         setStats(reconciledStats);
         setActiveGame(loadedGame);
         setIdentity(loadedIdentity);
+
+        // Flush offline queues strictly AFTER hydration so refs & storage are populated
+        syncOfflineQueues();
       })
       .catch(() => {
         // Hydration failed — do not overwrite existing storage
       })
       .finally(() => setHydrated(true));
-  }, []);
+  }, [syncOfflineQueues]);
 
   // Persist active game whenever it changes (debounced 250ms, gated on successful hydration)
   useEffect(() => {
@@ -415,6 +457,14 @@ export default function App() {
     }
     if (partial.hapticsEnabled !== undefined && partial.hapticsEnabled !== prev.hapticsEnabled) {
       settingEvents.push({ type: 'setting', app: 'gb-solitaire', key: 'haptics', value: partial.hapticsEnabled ? 'on' : 'off' });
+    }
+    if (partial.soundEnabled !== undefined && partial.soundEnabled !== prev.soundEnabled) {
+      settingEvents.push({ type: 'setting', app: 'gb-solitaire', key: 'sound', value: partial.soundEnabled ? 'on' : 'off' });
+      if (partial.soundEnabled) {
+        warmCardSounds(true);
+      } else {
+        releaseCardSounds();
+      }
     }
     if (partial.themeId !== undefined && partial.themeId !== prev.themeId) {
       settingEvents.push({ type: 'setting', app: 'gb-solitaire', key: 'theme', value: partial.themeId });
@@ -502,8 +552,10 @@ export default function App() {
         dailyDate,
       });
 
+      dealSeqRef.current += 1;
       setNewlyUnlockedBadges([]);
       setLastWinWasHighScore(false);
+      setLastWinRank(null);
       activeGameRef.current = freshGame;
       setActiveGame(freshGame);
       recordNewDealStarted(seed, abandonedActiveGame);
@@ -538,11 +590,11 @@ export default function App() {
 
   const handleUpdateGame = useCallback(
     (updater: (prev: GameState) => GameState) => {
-      setActiveGame((prev) => {
-        const next = prev ? updater(prev) : null;
-        activeGameRef.current = next;
-        return next;
-      });
+      const prev = activeGameRef.current;
+      if (!prev) return;
+      const next = updater(prev);
+      activeGameRef.current = next;
+      setActiveGame(next);
     },
     []
   );
@@ -553,10 +605,12 @@ export default function App() {
       void saveActiveGame(null);
 
       const epochAtWin = statsEpochRef.current;
+      const dealSeqAtWin = dealSeqRef.current;
       const prev = statsRef.current;
       const beatHighScore = finalGame.score > prev.highScore && finalGame.score > 0;
       setLastWinWasHighScore(beatHighScore);
 
+      const nextGamesWon = prev.gamesWon + 1;
       const newStreak = prev.currentStreak + 1;
       const completedDailyDates =
         finalGame.dealType === 'daily' &&
@@ -567,7 +621,8 @@ export default function App() {
 
       const candidate: PlayerStats = {
         ...prev,
-        gamesWon: prev.gamesWon + 1,
+        gamesStarted: Math.max(prev.gamesStarted, nextGamesWon),
+        gamesWon: nextGamesWon,
         draw3Wins:
           (prev.draw3Wins ?? 0) + (finalGame.drawMode === 3 ? 1 : 0),
         currentStreak: newStreak,
@@ -636,6 +691,18 @@ export default function App() {
           if (res?.badges?.length) {
             mergeChampionBadges(res.badges, epochAtWin);
           }
+          if (
+            res?.dailyRank &&
+            res?.dailyTotal &&
+            epochAtWin === statsEpochRef.current &&
+            dealSeqAtWin === dealSeqRef.current &&
+            activeGameRef.current?.isWon
+          ) {
+            setLastWinRank({
+              dailyRank: res.dailyRank,
+              dailyTotal: res.dailyTotal,
+            });
+          }
         });
       }
     },
@@ -644,12 +711,57 @@ export default function App() {
 
   const handleResetStats = useCallback(() => {
     statsEpochRef.current += 1;
+    dealSeqRef.current += 1;
     setNewlyUnlockedBadges([]);
     setLastWinWasHighScore(false);
-    statsRef.current = DEFAULT_STATS;
-    setStats(DEFAULT_STATS);
-    void saveStats(DEFAULT_STATS);
+    setLastWinRank(null);
+    const prev = statsRef.current;
+    const hasInProgressDeal = Boolean(
+      activeGameRef.current && !activeGameRef.current.isWon
+    );
+    const freshStats: PlayerStats = {
+      ...DEFAULT_STATS,
+      gamesStarted: hasInProgressDeal ? 1 : 0,
+      recentSeeds: prev.recentSeeds,
+      reviewPromptHandled: prev.reviewPromptHandled,
+      hasSeenGestureTip: prev.hasSeenGestureTip,
+    };
+    statsRef.current = freshStats;
+    setStats(freshStats);
+    void saveStats(freshStats);
   }, []);
+
+  const handleDismissGestureTip = useCallback(() => {
+    commitStats((prev) => {
+      if (prev.hasSeenGestureTip) return null;
+      return { ...prev, hasSeenGestureTip: true };
+    });
+  }, [commitStats]);
+
+  const handleOpenLeaderboardFromVictory = useCallback(() => {
+    cancelReviewPromptTimer();
+    activeGameRef.current = null;
+    setActiveGame(null);
+    void saveActiveGame(null);
+    setRoute('home');
+    // Track timer and verify route & modal state so fast navigation never collides on iOS
+    victoryLeaderboardTimerRef.current = setTimeout(() => {
+      victoryLeaderboardTimerRef.current = null;
+      if (routeRef.current !== 'home') return;
+      trackFeatureEvent('gb-solitaire', 'leaderboard_open');
+      setLeaderboardModalVisible(true);
+    }, 360);
+  }, [cancelReviewPromptTimer]);
+
+  const nextMissedDailyDate = useMemo(
+    () =>
+      findNextUncompletedDailyDate(
+        stats.completedDailyDates,
+        todayStr,
+        activeGame?.dailyDate
+      ),
+    [stats.completedDailyDates, todayStr, activeGame?.dailyDate]
+  );
 
   if (!hydrated) {
     return (
@@ -728,11 +840,15 @@ export default function App() {
           game={activeGame}
           theme={theme}
           hapticsEnabled={settings.hapticsEnabled}
+          soundEnabled={settings.soundEnabled ?? true}
           victoryCascadeEnabled={settings.victoryCascadeEnabled ?? true}
           showTimerAndScore={settings.showTimerAndScore ?? true}
           leftHanded={settings.leftHanded ?? false}
           isNewHighScore={lastWinWasHighScore}
           newlyUnlockedBadges={newlyUnlockedBadges}
+          lastWinRank={lastWinRank}
+          nextMissedDailyDate={nextMissedDailyDate}
+          showGestureTip={!stats.hasSeenGestureTip}
           isPaused={
             statsModalVisible ||
             styleModalVisible ||
@@ -745,6 +861,9 @@ export default function App() {
           onNewWinningDeal={() => startDeal('winning')}
           onNewStandardDeal={() => startDeal('standard')}
           onPlayCustomSeed={(seed: number) => startDeal('standard', seed)}
+          onPlayDailyDate={(dateStr: string) =>
+            startDeal('daily', undefined, dateStr)
+          }
           onReplayCurrentSeed={() =>
             startDeal(
               activeGame.dealType,
@@ -780,6 +899,9 @@ export default function App() {
             setStyleModalVisible(true);
           }}
           onOpenStats={() => setStatsModalVisible(true)}
+          onOpenLeaderboardFromVictory={handleOpenLeaderboardFromVictory}
+          onDismissGestureTip={handleDismissGestureTip}
+          liveSecondsGetterRef={liveSecondsGetterRef}
         />
       )}
 

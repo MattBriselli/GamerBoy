@@ -113,30 +113,25 @@ export function LeaderboardModal({
       }
 
       // 2. Push any offline handle changes or queued wins before fetching fresh standings
-      const handleSynced = await flushPendingHandleSync();
+      await flushPendingHandleSync();
       if (cancelled) return;
 
-      let res: LeaderboardResponse | null = null;
-      if (handleSynced) {
-        const flushRes = await flushPendingLeaderboardScores({
-          latestHandle: identity?.handle,
-        });
-        if (cancelled) return;
-        setPendingScoreCount(flushRes.remaining);
-        if (flushRes.badges.length > 0 && onBadgesSynced) {
-          onBadgesSynced(flushRes.badges);
-        }
-
-        // 3. Fetch live leaderboard (skip if flush just hit a network failure)
-        if (flushRes.remaining === 0) {
-          res = await fetchLeaderboard({
-            game: 'solitaire',
-            period,
-            sort,
-            playerId: identity?.playerId,
-          });
-        }
+      const flushRes = await flushPendingLeaderboardScores({
+        latestHandle: identity?.handle,
+      });
+      if (cancelled) return;
+      setPendingScoreCount(flushRes.remaining);
+      if (flushRes.badges.length > 0 && onBadgesSynced) {
+        onBadgesSynced(flushRes.badges);
       }
+
+      // 3. Always attempt read-only GET /leaderboard (write rate limits shouldn't hide live standings)
+      const res = await fetchLeaderboard({
+        game: 'solitaire',
+        period,
+        sort,
+        playerId: identity?.playerId,
+      });
       if (cancelled) return;
 
       if (!res) {
@@ -172,6 +167,8 @@ export function LeaderboardModal({
     setLoading(true);
     setError(null);
     setIsOfflineCache(false);
+    setData(null);
+    setCachedAt(null);
     setPeriod(nextPeriod);
   };
 
@@ -180,6 +177,8 @@ export function LeaderboardModal({
     setLoading(true);
     setError(null);
     setIsOfflineCache(false);
+    setData(null);
+    setCachedAt(null);
     setSort(nextSort);
   };
 
@@ -190,7 +189,6 @@ export function LeaderboardModal({
     setRerolling(true);
     try {
       await onRerollHandle();
-      triggerRefresh();
     } finally {
       setRerolling(false);
     }
@@ -232,16 +230,23 @@ export function LeaderboardModal({
               },
             ]}
           >
-            <View>
-              <Text style={[styles.headerTitle, { color: theme.textPrimary }]}>
+            <View style={{ flex: 1, marginRight: 10 }}>
+              <Text
+                style={[styles.headerTitle, { color: theme.textPrimary }]}
+                numberOfLines={1}
+              >
                 🌍 Global Leaderboard
               </Text>
-              <Text style={[styles.headerSub, { color: theme.textMuted }]}>
+              <Text
+                style={[styles.headerSub, { color: theme.textMuted }]}
+                numberOfLines={1}
+              >
                 GB Solitaire • Daily &amp; Weekly Champions
               </Text>
             </View>
             <Pressable
               onPress={onClose}
+              hitSlop={8}
               style={[styles.closeBtn, { backgroundColor: theme.accent }]}
             >
               <Text style={[styles.closeBtnText, { color: theme.accentText }]}>
@@ -399,6 +404,10 @@ export function LeaderboardModal({
                         styles.sortChipText,
                         { color: active ? theme.accentText : theme.textSecondary },
                       ]}
+                      numberOfLines={1}
+                      adjustsFontSizeToFit
+                      minimumFontScale={0.8}
+                      maxFontSizeMultiplier={1.15}
                     >
                       {opt.label}
                     </Text>
@@ -408,7 +417,10 @@ export function LeaderboardModal({
             </View>
 
             <View style={styles.periodMetaRow}>
-              <Text style={[styles.periodMetaText, { color: theme.textMuted }]}>
+              <Text
+                style={[styles.periodMetaText, { color: theme.textMuted, flexShrink: 1 }]}
+                numberOfLines={1}
+              >
                 {sort === 'time'
                   ? `Fastest win${data?.periodKey ? ` • ${data.periodKey}` : ''}`
                   : sort === 'moves'
@@ -420,7 +432,10 @@ export function LeaderboardModal({
                   : `Total weekly score • ${data?.periodKey ?? 'This Week'}`}
               </Text>
               {data && (
-                <Text style={[styles.periodMetaText, { color: theme.textSecondary }]}>
+                <Text
+                  style={[styles.periodMetaText, { color: theme.textSecondary }]}
+                  numberOfLines={1}
+                >
                   {data.totalPlayers} {data.totalPlayers === 1 ? 'player' : 'players'}
                 </Text>
               )}
@@ -865,6 +880,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    gap: 8,
     marginTop: 10,
     marginBottom: 12,
   },
@@ -966,6 +982,7 @@ const styles = StyleSheet.create({
   entryHandle: {
     fontSize: 14,
     fontWeight: '800',
+    flexShrink: 1,
   },
   youPill: {
     paddingHorizontal: 6,

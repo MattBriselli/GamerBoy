@@ -11,6 +11,8 @@ export interface PlayingCardProps {
   theme: AppTheme;
   highlighted?: boolean;
   selected?: boolean;
+  /** Skips inner gradients/patterns/typography for completely occluded buried cards to cut GPU overdraw. */
+  simplified?: boolean;
 }
 
 const COURT_CROWN: Record<number, string> = {
@@ -391,8 +393,23 @@ export const PlayingCard = memo(function PlayingCard({
   theme,
   highlighted = false,
   selected = false,
+  simplified = false,
 }: PlayingCardProps) {
   const borderRadius = Math.max(6, Math.round(width * 0.12));
+
+  // Completely occluded cards (buried in Stock/Waste/Foundations) skip heavy gradients & patterns
+  if (simplified && !highlighted && !selected) {
+    return (
+      <View
+        style={{
+          width,
+          height,
+          borderRadius,
+          backgroundColor: card.faceUp ? theme.cardFace : theme.cardBackPrimary,
+        }}
+      />
+    );
+  }
 
   if (!card.faceUp) {
     const pattern: CardBackPattern = theme.cardBackPattern ?? 'medallion';
@@ -498,20 +515,30 @@ export const PlayingCard = memo(function PlayingCard({
     <View
       style={[
         styles.cardShadow,
-        styles.faceContainer,
+        selected && styles.draggedShadow,
         {
           width,
           height,
           borderRadius,
-          paddingHorizontal: isJumbo ? 3 : 4,
-          paddingVertical: isJumbo ? 2 : 3,
           backgroundColor: theme.cardFace,
-          borderColor:
-            highlighted || selected ? theme.hintGlow : theme.cardBorder,
-          borderWidth: highlighted || selected ? 2.2 : isArcade ? 1.25 : 1,
         },
       ]}
     >
+      <View
+        style={[
+          styles.faceContainer,
+          {
+            flex: 1,
+            borderRadius,
+            paddingHorizontal: isJumbo ? 3 : 4,
+            paddingVertical: isJumbo ? 2 : 3,
+            backgroundColor: theme.cardFace,
+            borderColor:
+              highlighted || selected ? theme.hintGlow : theme.cardBorder,
+            borderWidth: highlighted || selected ? 2.2 : isArcade ? 1.25 : 1,
+          },
+        ]}
+      >
       {/* Optional decorative inner border for Heritage, Midnight, and GamerBoy faces */}
       {theme.cardFaceInnerBorder && (
         <View
@@ -718,6 +745,7 @@ export const PlayingCard = memo(function PlayingCard({
       ) : (
         <View style={styles.bottomSpacer} pointerEvents="none" />
       )}
+      </View>
     </View>
   );
 });
@@ -917,5 +945,12 @@ const styles = StyleSheet.create({
   },
   bottomSpacer: {
     height: 2,
+  },
+  draggedShadow: {
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.42,
+    shadowRadius: 10,
+    elevation: 10,
   },
 });

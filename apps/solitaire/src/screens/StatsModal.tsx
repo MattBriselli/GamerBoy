@@ -155,6 +155,7 @@ export function StatsModal({
             </Text>
             <Pressable
               onPress={onClose}
+              hitSlop={8}
               style={[
                 styles.closeBtn,
                 { backgroundColor: theme.accent },
@@ -202,6 +203,7 @@ export function StatsModal({
                     </View>
                     <Pressable
                       onPress={onRerollHandle}
+                      hitSlop={8}
                       style={({ pressed }) => [
                         styles.rerollPill,
                         {
@@ -818,6 +820,39 @@ export function StatsModal({
                   trackColor={{ false: '#64748B', true: theme.accent }}
                 />
               </View>
+
+              {Platform.OS !== 'web' && (
+                <>
+                  <View
+                    style={[
+                      styles.divider,
+                      { backgroundColor: theme.surfaceBorder },
+                    ]}
+                  />
+
+                  <View style={styles.settingRow}>
+                    <View style={{ flex: 1 }}>
+                      <Text
+                        style={[styles.settingTitle, { color: theme.textPrimary }]}
+                      >
+                        Card Sound Effects
+                      </Text>
+                      <Text
+                        style={[styles.settingSub, { color: theme.textMuted }]}
+                      >
+                        Soft tactile audio — respects Silent Switch &amp; music
+                      </Text>
+                    </View>
+                    <Switch
+                      value={settings.soundEnabled ?? true}
+                      onValueChange={(val) =>
+                        onUpdateSettings({ soundEnabled: val })
+                      }
+                      trackColor={{ false: '#64748B', true: theme.accent }}
+                    />
+                  </View>
+                </>
+              )}
             </View>
 
             {/* Feedback & Support */}
@@ -1063,6 +1098,7 @@ function SwipeableStyleRail({
         {canScrollRight && (
           <Pressable
             onPress={handleNudgeRight}
+            hitSlop={10}
             style={({ pressed }) => [
               styles.railNextBtn,
               {

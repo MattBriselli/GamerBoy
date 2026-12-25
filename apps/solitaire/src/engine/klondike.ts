@@ -74,6 +74,35 @@ export function dealKlondike({
   };
 }
 
+const MAX_UNDO_HISTORY = 500;
+const PREFERRED_FOUNDATION_SUITS = ['spades', 'hearts', 'clubs', 'diamonds'] as const;
+
+function findPreferredFoundationIndex(
+  card: Card,
+  foundations: Card[][]
+): number | null {
+  // 1. Prefer matching non-empty foundation (required for rank > 1)
+  for (let f = 0; f < 4; f++) {
+    if (foundations[f].length > 0 && canMoveToFoundation(card, foundations[f])) {
+      return f;
+    }
+  }
+  // 2. For Aces, prefer the empty slot matching the board's suit watermark
+  if (card.rank === 1) {
+    const suitSlot = PREFERRED_FOUNDATION_SUITS.indexOf(card.suit);
+    if (suitSlot >= 0 && foundations[suitSlot]?.length === 0) {
+      return suitSlot;
+    }
+  }
+  // 3. Fallback to any empty foundation slot
+  for (let f = 0; f < 4; f++) {
+    if (foundations[f].length === 0 && canMoveToFoundation(card, foundations[f])) {
+      return f;
+    }
+  }
+  return null;
+}
+
 export function isGameWon(foundations: Card[][]): boolean {
   return foundations.every((pile) => pile.length === 13);
 }
@@ -197,7 +226,7 @@ export function drawOrRecycleStock(state: GameState): GameState {
   return {
     ...state,
     ...next,
-    history: [...state.history.slice(-99), prevSnapshot],
+    history: [...state.history.slice(-(MAX_UNDO_HISTORY - 1)), prevSnapshot],
   };
 }
 
@@ -254,7 +283,7 @@ export function executeMove(
     ...state,
     ...next,
     isWon: won,
-    history: [...state.history.slice(-99), prevSnapshot],
+    history: [...state.history.slice(-(MAX_UNDO_HISTORY - 1)), prevSnapshot],
   };
 }
 
@@ -290,16 +319,9 @@ export function findSmartMoveForLocation(
 
   // 1. Try Foundation if moving a single card from waste or tableau
   if (moving.length === 1 && from.zone !== 'foundation') {
-    // Prefer matching non-empty foundation first, then first empty foundation
-    for (let f = 0; f < 4; f++) {
-      if (state.foundations[f].length > 0 && canMoveToFoundation(moving[0], state.foundations[f])) {
-        return { zone: 'foundation', index: f };
-      }
-    }
-    for (let f = 0; f < 4; f++) {
-      if (state.foundations[f].length === 0 && canMoveToFoundation(moving[0], state.foundations[f])) {
-        return { zone: 'foundation', index: f };
-      }
+    const fIdx = findPreferredFoundationIndex(moving[0], state.foundations);
+    if (fIdx !== null) {
+      return { zone: 'foundation', index: fIdx };
     }
   }
 
@@ -327,29 +349,169 @@ export function findSmartMoveForLocation(
 }
 
 export interface HintSuggestion {
-  from: PileLocation;
+  from?: PileLocation;
   to?: PileLocation;
   description: string;
 }
 
 /**
- * Finds a constructive hint for the player (avoids lateral lateral shuffling between
- * identical-rank parents unless it uncovers a face-down card or frees an empty column).
+ * Simulates one full pass through remaining Stock + Waste (respecting Draw 1 / Draw 3
+ * cadence) and returns all cards that can appear on top of Waste during a full cycle.
  */
-export function findHint(state: GameState): HintSuggestion | null {
-  if (state.isWon) return null;
+function getReachableWasteCards(state: GameSnapshot, drawMode: DrawMode): Card[] {
+  const reachable: Card[] = [];
+  const seenIds = new Set<string>();
 
-  // 1. Top of Waste -> Foundation
-  if (state.waste.length > 0) {
-    const wasteCard = state.waste[state.waste.length - 1];
-    for (let f = 0; f < 4; f++) {
-      if (canMoveToFoundation(wasteCard, state.foundations[f])) {
+  const record = (card: Card | undefined) => {
+    if (card && !seenIds.has(card.id)) {
+      seenIds.add(card.id);
+      reachable.push(card);
+    }
+  };
+
+  let stock = state.stock.map(cloneCard);
+  let waste = state.waste.map(cloneCard);
+  record(waste[waste.length - 1]);
+
+  if (stock.length === 0 && waste.length === 0) {
+    return reachable;
+  }
+
+  // Up to 2 passes (rest of current pass + one recycled full pass)
+  const maxSteps = stock.length + waste.length + 4;
+  let recycles = 0;
+
+  for (let step = 0; step < maxSteps; step++) {
+    if (stock.length > 0) {
+      const count = Math.min(drawMode, stock.length);
+      for (let i = 0; i < count; i++) {
+        const c = stock.pop()!;
+        c.faceUp = true;
+        waste.push(c);
+      }
+      record(waste[waste.length - 1]);
+    } else if (waste.length > 0) {
+      recycles += 1;
+      if (recycles > 1) break;
+      const recycled: Card[] = [];
+      while (waste.length > 0) {
+        const c = waste.pop()!;
+        c.faceUp = false;
+        recycled.push(c);
+      }
+      stock = recycled;
+      waste = [];
+    } else {
+      break;
+    }
+  }
+
+  return reachable;
+}
+
+function canAnyCardMoveToBoard(state: GameSnapshot, cards: Card[]): boolean {
+  for (const card of cards) {
+    if (findPreferredFoundationIndex(card, state.foundations) !== null) {
+      return true;
+    }
+    for (let col = 0; col < 7; col++) {
+      if (canMoveToTableau(card, state.tableau[col])) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+/**
+ * Finds a constructive Foundation -> Tableau pull (only when a distinct consumer card
+ * can immediately land on the pulled card to reveal a face-down card, free a column
+ * for a waiting King, expose a Foundation play, or pull a card from reachable Waste).
+ */
+function findConstructiveFoundationPull(
+  state: GameState,
+  reachableWaste: Card[],
+  hasWaitingKing: boolean
+): { from: PileLocation; to: PileLocation; card: Card; targetCol: number } | null {
+  const hasEmptyCol = state.tableau.some((p) => p.length === 0);
+
+  for (let f = 0; f < 4; f++) {
+    const fPile = state.foundations[f];
+    if (fPile.length === 0) continue;
+    const fCard = fPile[fPile.length - 1];
+    // Pulling an Ace or 2 rarely unlocks a constructive lower-rank consumer
+    if (fCard.rank <= 2) continue;
+
+    for (let targetCol = 0; targetCol < 7; targetCol++) {
+      if (!canMoveToTableau(fCard, state.tableau[targetCol])) continue;
+
+      const wantedRank = fCard.rank - 1;
+      const isConsumer = (c: Card) =>
+        c.color !== fCard.color && c.rank === wantedRank;
+
+      // Consumer reachable in Waste?
+      if (reachableWaste.some(isConsumer)) {
         return {
-          from: { zone: 'waste' },
-          to: { zone: 'foundation', index: f },
-          description: `Move ${RANK_LABEL[wasteCard.rank]}${SUIT_SYMBOL[wasteCard.suit]} from Waste to Foundation`,
+          from: { zone: 'foundation', index: f },
+          to: { zone: 'tableau', index: targetCol },
+          card: fCard,
+          targetCol,
         };
       }
+
+      // Consumer on another Tableau column that reveals face-down, frees column for King, or frees a foundation play?
+      for (let col = 0; col < 7; col++) {
+        if (col === targetCol) continue;
+        const pile = state.tableau[col];
+        const firstFaceUpIdx = pile.findIndex((c) => c.faceUp);
+        if (firstFaceUpIdx === -1) continue;
+
+        const lead = pile[firstFaceUpIdx];
+        const revealsFaceDown = firstFaceUpIdx > 0;
+        const freesColForKing =
+          !hasEmptyCol && firstFaceUpIdx === 0 && lead.rank !== 13 && hasWaitingKing;
+
+        if ((revealsFaceDown || freesColForKing) && isConsumer(lead)) {
+          return {
+            from: { zone: 'foundation', index: f },
+            to: { zone: 'tableau', index: targetCol },
+            card: fCard,
+            targetCol,
+          };
+        }
+
+        // Partial tableau split exposing a Foundation-playable card
+        for (let cIdx = Math.max(1, firstFaceUpIdx + 1); cIdx < pile.length; cIdx++) {
+          if (!isConsumer(pile[cIdx])) continue;
+          const exposed = pile[cIdx - 1];
+          if (exposed.faceUp && findPreferredFoundationIndex(exposed, state.foundations) !== null) {
+            return {
+              from: { zone: 'foundation', index: f },
+              to: { zone: 'tableau', index: targetCol },
+              card: fCard,
+              targetCol,
+            };
+          }
+        }
+      }
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Checks whether at least one constructive move exists on the board or within
+ * one full cycle of the remaining Stock/Waste piles.
+ */
+export function hasConstructiveMoves(state: GameState): boolean {
+  if (state.isWon) return false;
+
+  // 1. Top of Waste -> Foundation or Tableau
+  if (state.waste.length > 0) {
+    const topWaste = state.waste[state.waste.length - 1];
+    if (canAnyCardMoveToBoard(state, [topWaste])) {
+      return true;
     }
   }
 
@@ -358,33 +520,122 @@ export function findHint(state: GameState): HintSuggestion | null {
     const pile = state.tableau[col];
     if (pile.length === 0) continue;
     const topCard = pile[pile.length - 1];
-    for (let f = 0; f < 4; f++) {
-      if (canMoveToFoundation(topCard, state.foundations[f])) {
-        return {
-          from: { zone: 'tableau', index: col, cardIndex: pile.length - 1 },
-          to: { zone: 'foundation', index: f },
-          description: `Move ${RANK_LABEL[topCard.rank]}${SUIT_SYMBOL[topCard.suit]} to Foundation`,
-        };
-      }
+    if (findPreferredFoundationIndex(topCard, state.foundations) !== null) {
+      return true;
     }
   }
 
-  // 3. Tableau stack -> Tableau that reveals a face-down card or frees a column for a King
+  // Compute reachable waste cards once (also tells us if a King is waiting in stock/waste)
+  const reachableWaste = getReachableWasteCards(state, state.drawMode);
   const hasWaitingKing =
-    (state.waste.length > 0 && state.waste[state.waste.length - 1].rank === 13) ||
+    reachableWaste.some((c) => c.rank === 13) ||
     state.tableau.some((p) =>
       p.some((c, idx) => c.faceUp && c.rank === 13 && idx > 0)
     );
+  const hasEmptyCol = state.tableau.some((p) => p.length === 0);
 
+  // 3. Tableau stack -> Tableau that reveals a face-down card or frees a column for a King
   for (let col = 0; col < 7; col++) {
     const pile = state.tableau[col];
     const firstFaceUpIdx = pile.findIndex((c) => c.faceUp);
     if (firstFaceUpIdx === -1) continue;
 
     const revealsFaceDown = firstFaceUpIdx > 0;
-    const freesColumnForKing = firstFaceUpIdx === 0 && pile[0].rank !== 13 && hasWaitingKing;
+    const freesColumnForKing =
+      !hasEmptyCol && firstFaceUpIdx === 0 && pile[0].rank !== 13 && hasWaitingKing;
 
     if (!revealsFaceDown && !freesColumnForKing) continue;
+
+    const bottomMoving = pile[firstFaceUpIdx];
+    for (let targetCol = 0; targetCol < 7; targetCol++) {
+      if (targetCol === col) continue;
+      if (canMoveToTableau(bottomMoving, state.tableau[targetCol])) {
+        return true;
+      }
+    }
+  }
+
+  // 4. Partial face-up Tableau split that exposes a card immediately playable to Foundation
+  for (let col = 0; col < 7; col++) {
+    const pile = state.tableau[col];
+    for (let cIdx = 1; cIdx < pile.length; cIdx++) {
+      if (!pile[cIdx].faceUp || !pile[cIdx - 1].faceUp) continue;
+      const exposedCard = pile[cIdx - 1];
+      if (findPreferredFoundationIndex(exposedCard, state.foundations) === null) {
+        continue;
+      }
+      const movingLead = pile[cIdx];
+      for (let targetCol = 0; targetCol < 7; targetCol++) {
+        if (targetCol === col) continue;
+        if (canMoveToTableau(movingLead, state.tableau[targetCol])) {
+          return true;
+        }
+      }
+    }
+  }
+
+  // 5. Any card reachable by drawing/recycling Stock + Waste
+  if (canAnyCardMoveToBoard(state, reachableWaste)) {
+    return true;
+  }
+
+  // 6. Pulling a Foundation card back to Tableau to unlock a constructive consumer
+  if (findConstructiveFoundationPull(state, reachableWaste, hasWaitingKing)) {
+    return true;
+  }
+
+  return false;
+}
+
+/**
+ * Finds a constructive hint for the player (avoids lateral shuffling between
+ * identical-rank parents unless it uncovers a face-down card, frees an empty column
+ * for a King, or exposes a Foundation play). Returns null if the deal is deadlocked.
+ */
+export function findHint(state: GameState): HintSuggestion | null {
+  if (state.isWon) return null;
+
+  // 1. Top of Waste -> Foundation
+  if (state.waste.length > 0) {
+    const wasteCard = state.waste[state.waste.length - 1];
+    const fIdx = findPreferredFoundationIndex(wasteCard, state.foundations);
+    if (fIdx !== null) {
+      return {
+        from: { zone: 'waste' },
+        to: { zone: 'foundation', index: fIdx },
+        description: `Move ${RANK_LABEL[wasteCard.rank]}${SUIT_SYMBOL[wasteCard.suit]} from Waste to Foundation`,
+      };
+    }
+  }
+
+  // 2. Top of Tableau -> Foundation
+  for (let col = 0; col < 7; col++) {
+    const pile = state.tableau[col];
+    if (pile.length === 0) continue;
+    const topCard = pile[pile.length - 1];
+    const fIdx = findPreferredFoundationIndex(topCard, state.foundations);
+    if (fIdx !== null) {
+      return {
+        from: { zone: 'tableau', index: col, cardIndex: pile.length - 1 },
+        to: { zone: 'foundation', index: fIdx },
+        description: `Move ${RANK_LABEL[topCard.rank]}${SUIT_SYMBOL[topCard.suit]} to Foundation`,
+      };
+    }
+  }
+
+  const reachableWaste = getReachableWasteCards(state, state.drawMode);
+  const hasWaitingKing =
+    reachableWaste.some((c) => c.rank === 13) ||
+    state.tableau.some((p) =>
+      p.some((c, idx) => c.faceUp && c.rank === 13 && idx > 0)
+    );
+  const hasEmptyCol = state.tableau.some((p) => p.length === 0);
+
+  // 3a. Tableau stack -> Tableau that reveals a face-down card (highest priority tableau move)
+  for (let col = 0; col < 7; col++) {
+    const pile = state.tableau[col];
+    const firstFaceUpIdx = pile.findIndex((c) => c.faceUp);
+    if (firstFaceUpIdx <= 0) continue;
 
     const bottomMoving = pile[firstFaceUpIdx];
     for (let targetCol = 0; targetCol < 7; targetCol++) {
@@ -395,6 +646,25 @@ export function findHint(state: GameState): HintSuggestion | null {
           to: { zone: 'tableau', index: targetCol },
           description: `Move ${RANK_LABEL[bottomMoving.rank]}${SUIT_SYMBOL[bottomMoving.suit]} to Column ${targetCol + 1}`,
         };
+      }
+    }
+  }
+
+  // 3b. Tableau stack -> Tableau that frees a column for a waiting King (only when no column is already empty)
+  if (hasWaitingKing && !hasEmptyCol) {
+    for (let col = 0; col < 7; col++) {
+      const pile = state.tableau[col];
+      if (pile.length === 0 || !pile[0].faceUp || pile[0].rank === 13) continue;
+      const bottomMoving = pile[0];
+      for (let targetCol = 0; targetCol < 7; targetCol++) {
+        if (targetCol === col) continue;
+        if (canMoveToTableau(bottomMoving, state.tableau[targetCol])) {
+          return {
+            from: { zone: 'tableau', index: col, cardIndex: 0 },
+            to: { zone: 'tableau', index: targetCol },
+            description: `Move ${RANK_LABEL[bottomMoving.rank]}${SUIT_SYMBOL[bottomMoving.suit]} to free Column ${col + 1} for a King`,
+          };
+        }
       }
     }
   }
@@ -413,17 +683,56 @@ export function findHint(state: GameState): HintSuggestion | null {
     }
   }
 
-  // 5. Stock draw / recycle
-  if (state.stock.length > 0) {
-    return {
-      from: { zone: 'stock' },
-      description: 'Tap the Stock deck to draw more cards',
-    };
+  // 5. Partial Tableau split that exposes a card ready for Foundation
+  for (let col = 0; col < 7; col++) {
+    const pile = state.tableau[col];
+    for (let cIdx = 1; cIdx < pile.length; cIdx++) {
+      if (!pile[cIdx].faceUp || !pile[cIdx - 1].faceUp) continue;
+      const exposedCard = pile[cIdx - 1];
+      if (findPreferredFoundationIndex(exposedCard, state.foundations) === null) {
+        continue;
+      }
+      const movingLead = pile[cIdx];
+      for (let targetCol = 0; targetCol < 7; targetCol++) {
+        if (targetCol === col) continue;
+        if (canMoveToTableau(movingLead, state.tableau[targetCol])) {
+          return {
+            from: { zone: 'tableau', index: col, cardIndex: cIdx },
+            to: { zone: 'tableau', index: targetCol },
+            description: `Move ${RANK_LABEL[movingLead.rank]}${SUIT_SYMBOL[movingLead.suit]} to free ${RANK_LABEL[exposedCard.rank]}${SUIT_SYMBOL[exposedCard.suit]}`,
+          };
+        }
+      }
+    }
   }
-  if (state.waste.length > 1) {
+
+  // 6. Stock draw / recycle — ONLY if cycling actually reaches a playable card
+  if (canAnyCardMoveToBoard(state, reachableWaste)) {
+    if (state.stock.length > 0) {
+      return {
+        from: { zone: 'stock' },
+        description: 'Tap the Stock deck to draw more cards',
+      };
+    }
+    if (state.waste.length > 0) {
+      return {
+        from: { zone: 'stock' },
+        description: 'Tap the empty Stock slot to recycle the Waste pile',
+      };
+    }
+  }
+
+  // 7. Lowest-priority constructive rescue: pull a Foundation card back to Tableau
+  const foundationPull = findConstructiveFoundationPull(
+    state,
+    reachableWaste,
+    hasWaitingKing
+  );
+  if (foundationPull) {
     return {
-      from: { zone: 'stock' },
-      description: 'Tap the empty Stock slot to recycle the Waste pile',
+      from: foundationPull.from,
+      to: foundationPull.to,
+      description: `Pull ${RANK_LABEL[foundationPull.card.rank]}${SUIT_SYMBOL[foundationPull.card.suit]} from Foundation to Column ${foundationPull.targetCol + 1}`,
     };
   }
 
@@ -442,15 +751,13 @@ export function stepAutoComplete(state: GameState): GameState | null {
 
   if (state.waste.length > 0) {
     const c = state.waste[state.waste.length - 1];
-    for (let f = 0; f < 4; f++) {
-      if (canMoveToFoundation(c, state.foundations[f])) {
-        candidates.push({
-          from: { zone: 'waste' },
-          to: { zone: 'foundation', index: f },
-          rank: c.rank,
-        });
-        break;
-      }
+    const fIdx = findPreferredFoundationIndex(c, state.foundations);
+    if (fIdx !== null) {
+      candidates.push({
+        from: { zone: 'waste' },
+        to: { zone: 'foundation', index: fIdx },
+        rank: c.rank,
+      });
     }
   }
 
@@ -459,15 +766,13 @@ export function stepAutoComplete(state: GameState): GameState | null {
     if (pile.length === 0) continue;
     const c = pile[pile.length - 1];
     if (!c.faceUp) continue;
-    for (let f = 0; f < 4; f++) {
-      if (canMoveToFoundation(c, state.foundations[f])) {
-        candidates.push({
-          from: { zone: 'tableau', index: col, cardIndex: pile.length - 1 },
-          to: { zone: 'foundation', index: f },
-          rank: c.rank,
-        });
-        break;
-      }
+    const fIdx = findPreferredFoundationIndex(c, state.foundations);
+    if (fIdx !== null) {
+      candidates.push({
+        from: { zone: 'tableau', index: col, cardIndex: pile.length - 1 },
+        to: { zone: 'foundation', index: fIdx },
+        rank: c.rank,
+      });
     }
   }
 
@@ -497,7 +802,7 @@ export function canAutoComplete(state: GameState): boolean {
     return true;
   }
 
-  // Simulate greedy auto-complete up to 160 steps to confirm stock/waste won't deadlock
+  // Simulate greedy auto-complete up to 450 steps to confirm stock/waste won't deadlock
   let sim: GameState = {
     ...cloneSnapshot(state),
     seed: state.seed,
@@ -510,7 +815,7 @@ export function canAutoComplete(state: GameState): boolean {
   let foundationTotal = sim.foundations.reduce((sum, p) => sum + p.length, 0);
   let stepsSinceFoundationProgress = 0;
 
-  for (let step = 0; step < 180; step++) {
+  for (let step = 0; step < 450; step++) {
     const next = stepAutoComplete({ ...sim, history: [] });
     if (!next) return false;
     if (next.isWon) return true;
@@ -555,6 +860,6 @@ export function rescueShuffleStock(state: GameState): GameState {
   return {
     ...state,
     ...next,
-    history: [...state.history.slice(-99), prevSnapshot],
+    history: [...state.history.slice(-(MAX_UNDO_HISTORY - 1)), prevSnapshot],
   };
 }

@@ -5,6 +5,7 @@ import {
   Modal,
   Platform,
   Pressable,
+  ScrollView,
   Share,
   StyleSheet,
   Text,
@@ -21,7 +22,10 @@ import {
   triggerSuccessHaptic,
   triggerWarningHaptic,
 } from '@gamerboy/core';
-import { BottomToolbar } from '../components/BottomToolbar';
+import {
+  BoardOverlayControls,
+  BottomToolbar,
+} from '../components/BottomToolbar';
 import { GameBoard } from '../components/GameBoard';
 import { formatDuration, TopHud } from '../components/TopHud';
 import { VictoryCascade } from '../components/VictoryCascade';
@@ -35,11 +39,13 @@ import {
   findHint,
   findSmartMoveForLocation,
   getMovingCards,
+  hasConstructiveMoves,
   HintSuggestion,
   stepAutoComplete,
   undoMove,
 } from '../engine/klondike';
 import { GameState, PileLocation } from '../engine/types';
+import { playCardSound } from '../utils/soundEffects';
 
 const APP_STORE_URL = 'https://apps.apple.com/app/id6843199668';
 
@@ -47,21 +53,29 @@ export interface GameScreenProps {
   game: GameState;
   theme: AppTheme;
   hapticsEnabled: boolean;
+  soundEnabled?: boolean;
   victoryCascadeEnabled?: boolean;
   showTimerAndScore?: boolean;
   leftHanded?: boolean;
   isNewHighScore?: boolean;
   newlyUnlockedBadges?: AchievementDef[];
+  lastWinRank?: { dailyRank: number; dailyTotal: number } | null;
+  nextMissedDailyDate?: string | null;
+  showGestureTip?: boolean;
   isPaused?: boolean;
   onUpdateGame: (updater: (prev: GameState) => GameState) => void;
   onGameWon: (finalGame: GameState) => void;
   onNewWinningDeal: () => GameState;
   onNewStandardDeal: () => GameState;
   onPlayCustomSeed: (seed: number) => GameState;
+  onPlayDailyDate?: (dateStr: string) => GameState;
   onReplayCurrentSeed: () => GameState;
   onBackToMenu: () => void;
   onOpenStyle: () => void;
   onOpenStats: () => void;
+  onOpenLeaderboardFromVictory?: () => void;
+  onDismissGestureTip?: () => void;
+  liveSecondsGetterRef?: React.MutableRefObject<(() => number) | null>;
 }
 
 const EMPTY_SET: ReadonlySet<string> = new Set();
@@ -70,21 +84,29 @@ export function GameScreen({
   game,
   theme,
   hapticsEnabled,
+  soundEnabled = true,
   victoryCascadeEnabled = true,
   showTimerAndScore = true,
   leftHanded = false,
   isNewHighScore = false,
   newlyUnlockedBadges = [],
+  lastWinRank = null,
+  nextMissedDailyDate = null,
+  showGestureTip = false,
   isPaused = false,
   onUpdateGame,
   onGameWon,
   onNewWinningDeal,
   onNewStandardDeal,
   onPlayCustomSeed,
+  onPlayDailyDate,
   onReplayCurrentSeed,
   onBackToMenu,
   onOpenStyle,
   onOpenStats,
+  onOpenLeaderboardFromVictory,
+  onDismissGestureTip,
+  liveSecondsGetterRef,
 }: GameScreenProps) {
   const [activeHint, setActiveHint] = useState<HintSuggestion | null>(null);
   const [isAutoCompleting, setIsAutoCompleting] = useState(false);
@@ -93,6 +115,8 @@ export function GameScreen({
   const [seedInput, setSeedInput] = useState('');
   const [shareFeedback, setShareFeedback] = useState(false);
   const [elevatedIds, setElevatedIds] = useState<ReadonlySet<string>>(EMPTY_SET);
+  const [shakeEvent, setShakeEvent] = useState<{ cardIds: string[]; tick: number } | null>(null);
+  const [dismissedStuckKey, setDismissedStuckKey] = useState<string | null>(null);
   const [liveSeconds, setLiveSeconds] = useState(game.elapsedSeconds);
   const [isAppActive, setIsAppActive] = useState(AppState.currentState === 'active');
 
@@ -101,6 +125,10 @@ export function GameScreen({
   const liveSecondsRef = useRef(liveSeconds);
   const isAutoCompletingRef = useRef(false);
   const autoCompleteStallRef = useRef(0);
+  const autoCompleteStepRef = useRef(0);
+  const prevStuckRef = useRef(false);
+  const elevatedExpiryRef = useRef<Map<string, number>>(new Map());
+  const elevatedPruneTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     latestGameRef.current = game;
@@ -110,19 +138,110 @@ export function GameScreen({
     liveSecondsRef.current = liveSeconds;
   }, [liveSeconds]);
 
+  // Expose live seconds getter so App.tsx can synchronously persist exact clock on iOS suspend
+  useEffect(() => {
+    if (!liveSecondsGetterRef) return;
+    liveSecondsGetterRef.current = () => liveSecondsRef.current;
+    return () => {
+      liveSecondsGetterRef.current = null;
+    };
+  }, [liveSecondsGetterRef]);
+
+  const scheduleElevatedPrune = useCallback(() => {
+    const runSchedule = () => {
+      if (elevatedPruneTimerRef.current) {
+        clearTimeout(elevatedPruneTimerRef.current);
+        elevatedPruneTimerRef.current = null;
+      }
+      const map = elevatedExpiryRef.current;
+      if (map.size === 0) return;
+
+      const now = Date.now();
+      let earliest = Infinity;
+      for (const [id, exp] of map.entries()) {
+        if (exp <= now) {
+          map.delete(id);
+        } else if (exp < earliest) {
+          earliest = exp;
+        }
+      }
+
+      if (map.size === 0) {
+        setElevatedIds(EMPTY_SET);
+        return;
+      }
+
+      elevatedPruneTimerRef.current = setTimeout(() => {
+        elevatedPruneTimerRef.current = null;
+        const tNow = Date.now();
+        let changed = false;
+        for (const [id, exp] of elevatedExpiryRef.current.entries()) {
+          if (exp <= tNow) {
+            elevatedExpiryRef.current.delete(id);
+            changed = true;
+          }
+        }
+        if (changed) {
+          setElevatedIds(
+            elevatedExpiryRef.current.size > 0
+              ? new Set(elevatedExpiryRef.current.keys())
+              : EMPTY_SET
+          );
+        }
+        if (elevatedExpiryRef.current.size > 0) {
+          runSchedule();
+        }
+      }, Math.max(16, earliest - now));
+    };
+
+    runSchedule();
+  }, []);
+
+  const elevateCards = useCallback(
+    (ids: string[], durationMs = 280) => {
+      if (ids.length === 0) return;
+      const exp = Date.now() + durationMs;
+      for (const id of ids) {
+        elevatedExpiryRef.current.set(id, exp);
+      }
+      setElevatedIds(new Set(elevatedExpiryRef.current.keys()));
+      scheduleElevatedPrune();
+    },
+    [scheduleElevatedPrune]
+  );
+
+  const clearElevatedCards = useCallback(() => {
+    if (elevatedPruneTimerRef.current) {
+      clearTimeout(elevatedPruneTimerRef.current);
+      elevatedPruneTimerRef.current = null;
+    }
+    elevatedExpiryRef.current.clear();
+    setElevatedIds(EMPTY_SET);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (elevatedPruneTimerRef.current) {
+        clearTimeout(elevatedPruneTimerRef.current);
+        elevatedPruneTimerRef.current = null;
+      }
+    };
+  }, []);
+
   useEffect(() => {
     isAutoCompletingRef.current = isAutoCompleting;
     if (!isAutoCompleting) {
       autoCompleteStallRef.current = 0;
+      autoCompleteStepRef.current = 0;
     }
   }, [isAutoCompleting]);
 
-  // Clear elevated z-index boost once card flight finishes so stock count badge stays visible
+  // Auto-dismiss first-deal gesture tip once player completes 2 moves
   useEffect(() => {
-    if (elevatedIds.size === 0) return;
-    const t = setTimeout(() => setElevatedIds(EMPTY_SET), 280);
-    return () => clearTimeout(t);
-  }, [elevatedIds]);
+    if (showGestureTip && game.moves >= 2 && onDismissGestureTip) {
+      onDismissGestureTip();
+    }
+  }, [showGestureTip, game.moves, onDismissGestureTip]);
 
   // Report win once per completed deal
   useEffect(() => {
@@ -131,11 +250,13 @@ export function GameScreen({
       wonReportedSeedRef.current = winKey;
       setIsAutoCompleting(false);
       setUserPaused(false);
+      setDealMenuVisible(false);
       setShareFeedback(false);
       triggerSuccessHaptic(hapticsEnabled);
+      playCardSound('victory', soundEnabled);
       onGameWon({ ...game, elapsedSeconds: liveSecondsRef.current });
     }
-  }, [game.isWon, game, hapticsEnabled, onGameWon]);
+  }, [game.isWon, game, hapticsEnabled, soundEnabled, onGameWon]);
 
   // Pause timer and flush elapsed seconds when app backgrounds
   useEffect(() => {
@@ -229,14 +350,18 @@ export function GameScreen({
         .filter((id) => !prevFoundationIds.has(id));
 
       if (newlyPlaced.length > 0) {
-        setElevatedIds(new Set(newlyPlaced));
+        elevateCards(newlyPlaced, 280);
+        playCardSound('foundation', soundEnabled);
+      } else {
+        playCardSound('slide', soundEnabled);
       }
+      autoCompleteStepRef.current += 1;
       triggerLightHaptic(hapticsEnabled);
       onUpdateGame(() => ({
         ...next,
         elapsedSeconds: liveSecondsRef.current,
       }));
-    }, 105);
+    }, Math.max(54, 78 - autoCompleteStepRef.current * 2));
     return () => clearTimeout(stepTimer);
   }, [
     isAutoCompleting,
@@ -246,6 +371,8 @@ export function GameScreen({
     dealMenuVisible,
     isAppActive,
     hapticsEnabled,
+    soundEnabled,
+    elevateCards,
     onUpdateGame,
   ]);
 
@@ -254,6 +381,26 @@ export function GameScreen({
     [game, isAutoCompleting]
   );
 
+  const isStuck = useMemo(
+    () =>
+      !game.isWon &&
+      !isAutoCompleting &&
+      !autoCompleteReady &&
+      !hasConstructiveMoves(game),
+    [game, isAutoCompleting, autoCompleteReady]
+  );
+
+  const stuckKey = `${game.seed}:${game.moves}`;
+  const showNoMovesBanner = isStuck && dismissedStuckKey !== stuckKey;
+
+  useEffect(() => {
+    if (isStuck && !prevStuckRef.current) {
+      triggerWarningHaptic(hapticsEnabled);
+      playCardSound('invalid', soundEnabled);
+    }
+    prevStuckRef.current = isStuck;
+  }, [isStuck, hapticsEnabled, soundEnabled]);
+
   const triggerFreshDeal = (dealFactory: () => GameState) => {
     wonReportedSeedRef.current = null;
     setDealMenuVisible(false);
@@ -261,36 +408,46 @@ export function GameScreen({
     setUserPaused(false);
     setIsAutoCompleting(false);
     setActiveHint(null);
-    setElevatedIds(EMPTY_SET);
+    setShakeEvent(null);
+    setDismissedStuckKey(null);
+    clearElevatedCards();
+    playCardSound('deal', soundEnabled);
     const fresh = dealFactory();
     liveSecondsRef.current = fresh.elapsedSeconds;
     setLiveSeconds(fresh.elapsedSeconds);
   };
 
-  const handleElevateIds = useCallback((ids: string[]) => {
-    setElevatedIds(ids.length > 0 ? new Set(ids) : EMPTY_SET);
-  }, []);
+  const handleElevateIds = useCallback(
+    (ids: string[]) => {
+      if (ids.length > 0) {
+        elevateCards(ids, 280);
+      }
+    },
+    [elevateCards]
+  );
 
   const handleStockPress = useCallback(() => {
     const cur = latestGameRef.current;
     if (cur.isWon || isAutoCompletingRef.current) return;
     setActiveHint(null);
 
+    const visibleSlice = Math.max(2, cur.drawMode);
     const movedIds =
       cur.stock.length > 0
         ? cur.stock.slice(-cur.drawMode).map((c) => c.id)
-        : cur.waste.slice(-2).map((c) => c.id);
+        : cur.waste.slice(-visibleSlice).map((c) => c.id);
 
     const next = drawOrRecycleStock(cur);
     if (next !== cur) {
-      setElevatedIds(new Set(movedIds));
+      elevateCards(movedIds, 280);
       triggerLightHaptic(hapticsEnabled);
+      playCardSound(cur.stock.length > 0 ? 'slide' : 'flip', soundEnabled);
       onUpdateGame(() => ({
         ...next,
         elapsedSeconds: liveSecondsRef.current,
       }));
     }
-  }, [hapticsEnabled, onUpdateGame]);
+  }, [elevateCards, hapticsEnabled, soundEnabled, onUpdateGame]);
 
   const handleSmartTap = useCallback(
     (from: PileLocation) => {
@@ -298,20 +455,35 @@ export function GameScreen({
       if (cur.isWon || isAutoCompletingRef.current) return;
       setActiveHint(null);
 
+      const moving = getMovingCards(cur, from) ?? [];
       const target = findSmartMoveForLocation(cur, from);
       if (!target) {
         triggerWarningHaptic(hapticsEnabled);
+        playCardSound('invalid', soundEnabled);
+        if (moving.length > 0) {
+          setShakeEvent({ cardIds: moving.map((c) => c.id), tick: Date.now() });
+        }
         return;
       }
 
-      const moving = getMovingCards(cur, from) ?? [];
       const next = executeMove(cur, from, target);
       if (next) {
-        setElevatedIds(new Set(moving.map((c) => c.id)));
+        elevateCards(
+          moving.map((c) => c.id),
+          280
+        );
+        const flippedFaceDown =
+          from.zone === 'tableau' &&
+          from.index !== undefined &&
+          cur.tableau[from.index].some((c) => !c.faceUp) &&
+          cur.tableau[from.index].filter((c) => !c.faceUp).length >
+            next.tableau[from.index].filter((c) => !c.faceUp).length;
         if (target.zone === 'foundation') {
           triggerMediumHaptic(hapticsEnabled);
+          playCardSound('foundation', soundEnabled);
         } else {
           triggerLightHaptic(hapticsEnabled);
+          playCardSound(flippedFaceDown ? 'flip' : 'slide', soundEnabled);
         }
         onUpdateGame(() => ({
           ...next,
@@ -319,7 +491,7 @@ export function GameScreen({
         }));
       }
     },
-    [hapticsEnabled, onUpdateGame]
+    [elevateCards, hapticsEnabled, soundEnabled, onUpdateGame]
   );
 
   const handleDropMove = useCallback(
@@ -331,11 +503,21 @@ export function GameScreen({
       const moving = getMovingCards(cur, from) ?? [];
       const next = executeMove(cur, from, to);
       if (next) {
-        setElevatedIds(new Set(moving.map((c) => c.id)));
+        elevateCards(
+          moving.map((c) => c.id),
+          280
+        );
+        const flippedFaceDown =
+          from.zone === 'tableau' &&
+          from.index !== undefined &&
+          cur.tableau[from.index].filter((c) => !c.faceUp).length >
+            next.tableau[from.index].filter((c) => !c.faceUp).length;
         if (to.zone === 'foundation') {
           triggerMediumHaptic(hapticsEnabled);
+          playCardSound('foundation', soundEnabled);
         } else {
           triggerLightHaptic(hapticsEnabled);
+          playCardSound(flippedFaceDown ? 'flip' : 'slide', soundEnabled);
         }
         onUpdateGame(() => ({
           ...next,
@@ -343,9 +525,10 @@ export function GameScreen({
         }));
       } else {
         triggerWarningHaptic(hapticsEnabled);
+        playCardSound('invalid', soundEnabled);
       }
     },
-    [hapticsEnabled, onUpdateGame]
+    [elevateCards, hapticsEnabled, soundEnabled, onUpdateGame]
   );
 
   const handleUndo = () => {
@@ -360,8 +543,9 @@ export function GameScreen({
     game.foundations.forEach((p, i) => p.forEach((c) => prevZoneOf.set(c.id, `f${i}`)));
     game.tableau.forEach((p, i) => p.forEach((c) => prevZoneOf.set(c.id, `t${i}`)));
 
+    const visibleSlice = Math.max(2, game.drawMode);
     const movedBack: string[] = [];
-    next.stock.slice(-2).forEach((c) => {
+    next.stock.slice(-visibleSlice).forEach((c) => {
       if (prevZoneOf.get(c.id) !== 's') movedBack.push(c.id);
     });
     next.waste.slice(-3).forEach((c) => {
@@ -377,10 +561,11 @@ export function GameScreen({
         if (prevZoneOf.get(c.id) !== `t${i}`) movedBack.push(c.id);
       })
     );
-    setElevatedIds(movedBack.length > 0 ? new Set(movedBack) : EMPTY_SET);
+    elevateCards(movedBack, 280);
 
     trackFeatureEvent('gb-solitaire', 'undo');
     triggerLightHaptic(hapticsEnabled);
+    playCardSound('flip', soundEnabled);
     onUpdateGame(() => ({
       ...next,
       elapsedSeconds: liveSecondsRef.current,
@@ -396,10 +581,15 @@ export function GameScreen({
       setActiveHint(suggestion);
     } else {
       triggerWarningHaptic(hapticsEnabled);
-      setActiveHint({
-        from: { zone: 'stock' },
-        description: 'No constructive moves left — try Undo or a New Deal',
-      });
+      playCardSound('invalid', soundEnabled);
+      if (isStuck) {
+        setDismissedStuckKey(null);
+        setActiveHint(null);
+      } else {
+        setActiveHint({
+          description: 'No constructive moves left — try Undo or a New Deal',
+        });
+      }
     }
   };
 
@@ -473,33 +663,49 @@ export function GameScreen({
           onOpenStats={onOpenStats}
         />
 
-        <GameBoard
-          game={game}
-          theme={theme}
-          leftHanded={leftHanded}
-          activeHint={activeHint}
-          elevatedIds={elevatedIds}
-          onElevateIds={handleElevateIds}
-          onStockPress={handleStockPress}
-          onSmartTap={handleSmartTap}
-          onDropMove={handleDropMove}
-        />
+        <View style={styles.boardStage}>
+          <GameBoard
+            game={game}
+            theme={theme}
+            leftHanded={leftHanded}
+            activeHint={activeHint}
+            elevatedIds={elevatedIds}
+            shakeEvent={shakeEvent}
+            onElevateIds={handleElevateIds}
+            onStockPress={handleStockPress}
+            onSmartTap={handleSmartTap}
+            onDropMove={handleDropMove}
+          />
+
+          <BoardOverlayControls
+            theme={theme}
+            canUndo={game.history.length > 0}
+            showAutoComplete={autoCompleteReady && !game.isWon}
+            isAutoCompleting={isAutoCompleting && !game.isWon}
+            showNoMovesBanner={showNoMovesBanner}
+            showGestureTip={showGestureTip && !game.isWon}
+            hintMessage={activeHint?.description ?? null}
+            onNewDealPress={() => setDealMenuVisible(true)}
+            onUndoPress={handleUndo}
+            onRestartDealPress={() => triggerFreshDeal(onReplayCurrentSeed)}
+            onDismissNoMoves={() => setDismissedStuckKey(stuckKey)}
+            onDismissGestureTip={onDismissGestureTip}
+            onAutoCompletePress={() => {
+              trackFeatureEvent('gb-solitaire', 'auto_complete');
+              setIsAutoCompleting(true);
+            }}
+          />
+        </View>
 
         <BottomToolbar
           theme={theme}
           canUndo={game.history.length > 0}
           undoCount={game.history.length}
-          showAutoComplete={autoCompleteReady && !game.isWon}
           isAutoCompleting={isAutoCompleting && !game.isWon}
-          hintMessage={activeHint?.description ?? null}
           onNewDealPress={() => setDealMenuVisible(true)}
           onSettingsPress={onOpenStyle}
           onHintPress={handleHint}
           onUndoPress={handleUndo}
-          onAutoCompletePress={() => {
-            trackFeatureEvent('gb-solitaire', 'auto_complete');
-            setIsAutoCompleting(true);
-          }}
         />
 
         <SafeAreaView edges={['bottom']} style={{ backgroundColor: theme.surface }}>
@@ -588,22 +794,29 @@ export function GameScreen({
             style={styles.backdrop}
             onPress={() => setDealMenuVisible(false)}
           >
-            <Pressable
-              style={[
-                styles.sheetCard,
-                {
-                  backgroundColor: theme.surfaceElevated,
-                  borderColor: theme.surfaceBorder,
-                },
-              ]}
-              onPress={(e) => e.stopPropagation()}
+            <ScrollView
+              style={styles.modalScroll}
+              contentContainerStyle={styles.modalScrollContent}
+              keyboardShouldPersistTaps="handled"
+              bounces={false}
+              showsVerticalScrollIndicator={false}
             >
-              <Text style={[styles.sheetTitle, { color: theme.textPrimary }]}>
-                Deal Options
-              </Text>
-              <Text style={[styles.sheetSub, { color: theme.textMuted }]}>
-                Seed #{game.seed} • Draw {game.drawMode}
-              </Text>
+              <Pressable
+                style={[
+                  styles.sheetCard,
+                  {
+                    backgroundColor: theme.surfaceElevated,
+                    borderColor: theme.surfaceBorder,
+                  },
+                ]}
+                onPress={(e) => e.stopPropagation()}
+              >
+                <Text style={[styles.sheetTitle, { color: theme.textPrimary }]}>
+                  Deal Options
+                </Text>
+                <Text style={[styles.sheetSub, { color: theme.textMuted }]}>
+                  Seed #{game.seed} • Draw {game.drawMode}
+                </Text>
 
               <Pressable
                 onPress={() => triggerFreshDeal(onNewWinningDeal)}
@@ -679,25 +892,26 @@ export function GameScreen({
                 </Pressable>
               </View>
 
-              <Pressable
-                onPress={() => {
-                  setSeedInput('');
-                  setDealMenuVisible(false);
-                }}
-                style={styles.sheetCancelBtn}
-              >
-                <Text style={[styles.sheetCancelText, { color: theme.textMuted }]}>
-                  Cancel
-                </Text>
+                <Pressable
+                  onPress={() => {
+                    setSeedInput('');
+                    setDealMenuVisible(false);
+                  }}
+                  style={styles.sheetCancelBtn}
+                >
+                  <Text style={[styles.sheetCancelText, { color: theme.textMuted }]}>
+                    Cancel
+                  </Text>
+                </Pressable>
               </Pressable>
-            </Pressable>
+            </ScrollView>
           </Pressable>
         </KeyboardAvoidingView>
       </Modal>
 
       {/* Victory Summary Modal */}
       <Modal
-        visible={game.isWon}
+        visible={game.isWon && !dealMenuVisible && !isPaused}
         transparent
         animationType="fade"
         onRequestClose={handleLeaveToMenu}
@@ -707,15 +921,22 @@ export function GameScreen({
             visible={game.isWon && victoryCascadeEnabled}
             theme={theme}
           />
-          <View
-            style={[
-              styles.victoryCard,
-              {
-                backgroundColor: theme.surfaceElevated,
-                borderColor: theme.accent,
-              },
-            ]}
-          >
+          <SafeAreaView style={styles.modalSafeWrap} edges={['top', 'bottom']}>
+            <ScrollView
+              style={styles.modalScroll}
+              contentContainerStyle={styles.modalScrollContent}
+              bounces={false}
+              showsVerticalScrollIndicator={false}
+            >
+              <View
+                style={[
+                  styles.victoryCard,
+                  {
+                    backgroundColor: theme.surfaceElevated,
+                    borderColor: theme.accent,
+                  },
+                ]}
+              >
             <Text style={styles.victoryTrophy}>
               {game.dealType === 'daily' ? '👑' : '🏆'}
             </Text>
@@ -730,6 +951,27 @@ export function GameScreen({
                   ★ NEW HIGH SCORE
                 </Text>
               </View>
+            )}
+
+            {lastWinRank && (
+              <Pressable
+                onPress={onOpenLeaderboardFromVictory}
+                disabled={!onOpenLeaderboardFromVictory}
+                style={({ pressed }) => [
+                  styles.highScorePill,
+                  {
+                    backgroundColor: theme.accentSoft,
+                    opacity: pressed ? 0.78 : 1,
+                  },
+                ]}
+                accessibilityRole="button"
+                accessibilityLabel="Open Global Leaderboard"
+              >
+                <Text style={[styles.highScoreText, { color: theme.accent }]}>
+                  🌍 Ranked #{lastWinRank.dailyRank} of {lastWinRank.dailyTotal}{' '}
+                  Today{onOpenLeaderboardFromVictory ? ' ›' : ''}
+                </Text>
+              </Pressable>
             )}
 
             {newlyUnlockedBadges.length > 0 && (
@@ -785,14 +1027,65 @@ export function GameScreen({
               </View>
             </View>
 
+            {game.dealType === 'daily' &&
+              nextMissedDailyDate &&
+              onPlayDailyDate && (
+                <Pressable
+                  onPress={() =>
+                    triggerFreshDeal(() => onPlayDailyDate(nextMissedDailyDate))
+                  }
+                  style={[
+                    styles.sheetPrimaryBtn,
+                    { backgroundColor: theme.accent, width: '100%' },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.sheetPrimaryText,
+                      { color: theme.accentText },
+                    ]}
+                  >
+                    👑 Play {nextMissedDailyDate} Daily
+                  </Text>
+                </Pressable>
+              )}
+
             <Pressable
               onPress={() => triggerFreshDeal(onNewWinningDeal)}
               style={[
-                styles.sheetPrimaryBtn,
-                { backgroundColor: theme.accent, width: '100%' },
+                game.dealType === 'daily' &&
+                nextMissedDailyDate &&
+                onPlayDailyDate
+                  ? styles.sheetOptionBtn
+                  : styles.sheetPrimaryBtn,
+                game.dealType === 'daily' &&
+                nextMissedDailyDate &&
+                onPlayDailyDate
+                  ? {
+                      backgroundColor: theme.surface,
+                      borderColor: theme.surfaceBorder,
+                      width: '100%',
+                    }
+                  : { backgroundColor: theme.accent, width: '100%' },
               ]}
             >
-              <Text style={[styles.sheetPrimaryText, { color: theme.accentText }]}>
+              <Text
+                style={[
+                  game.dealType === 'daily' &&
+                  nextMissedDailyDate &&
+                  onPlayDailyDate
+                    ? styles.sheetOptionText
+                    : styles.sheetPrimaryText,
+                  {
+                    color:
+                      game.dealType === 'daily' &&
+                      nextMissedDailyDate &&
+                      onPlayDailyDate
+                        ? theme.textPrimary
+                        : theme.accentText,
+                  },
+                ]}
+              >
                 ✦ Play Next Winning Deal
               </Text>
             </Pressable>
@@ -826,11 +1119,13 @@ export function GameScreen({
                 },
               ]}
             >
-              <Text style={[styles.sheetOptionText, { color: theme.textPrimary }]}>
-                Back to Main Menu
-              </Text>
-            </Pressable>
-          </View>
+                <Text style={[styles.sheetOptionText, { color: theme.textPrimary }]}>
+                  Back to Main Menu
+                </Text>
+              </Pressable>
+            </View>
+            </ScrollView>
+          </SafeAreaView>
         </View>
       </Modal>
     </LinearGradient>
@@ -843,6 +1138,23 @@ const styles = StyleSheet.create({
   },
   safeArea: {
     flex: 1,
+  },
+  boardStage: {
+    flex: 1,
+    position: 'relative',
+  },
+  modalSafeWrap: {
+    flex: 1,
+    width: '100%',
+  },
+  modalScroll: {
+    width: '100%',
+  },
+  modalScrollContent: {
+    flexGrow: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 12,
   },
   backdrop: {
     flex: 1,

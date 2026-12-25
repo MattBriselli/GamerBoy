@@ -28,6 +28,7 @@ export interface FeedbackResult {
 }
 
 interface QueuedFeedbackItem {
+  id: string;
   app: string;
   version: string;
   category: FeedbackCategory;
@@ -39,7 +40,7 @@ interface QueuedFeedbackItem {
 }
 
 async function postFeedbackPayload(
-  body: Omit<QueuedFeedbackItem, 'queuedAt'>
+  body: Omit<QueuedFeedbackItem, 'id' | 'queuedAt'>
 ): Promise<
   | { kind: 'ok'; issueNumber?: number }
   | { kind: 'permanent_error'; error: string }
@@ -71,7 +72,7 @@ async function postFeedbackPayload(
       return { kind: 'ok', issueNumber: data.issueNumber };
     }
 
-    if (res.status === 429 || res.status >= 500) {
+    if (res.status >= 500) {
       return { kind: 'retryable_error' };
     }
 
@@ -79,7 +80,9 @@ async function postFeedbackPayload(
       kind: 'permanent_error',
       error:
         data.error ||
-        'Could not send feedback right now. Please try again in a moment.',
+        (res.status === 429
+          ? 'Too many feedback notes sent recently. Please try again in a little while.'
+          : 'Could not send feedback right now. Please try again in a moment.'),
     };
   } catch {
     return { kind: 'retryable_error' };
@@ -88,19 +91,51 @@ async function postFeedbackPayload(
   }
 }
 
-async function enqueuePendingFeedback(
-  item: QueuedFeedbackItem
+let feedbackQueueChain: Promise<void> = Promise.resolve();
+
+function enqueuePendingFeedback(
+  item: Omit<QueuedFeedbackItem, 'id'>
 ): Promise<boolean> {
-  try {
-    const existing =
-      (await loadRawJson<QueuedFeedbackItem[]>(PENDING_FEEDBACK_KEY)) ?? [];
-    const list = Array.isArray(existing) ? existing : [];
-    const next = [...list, item].slice(-MAX_PENDING_FEEDBACK);
-    await saveJson(PENDING_FEEDBACK_KEY, next);
-    return true;
-  } catch {
-    return false;
-  }
+  let saved = false;
+  const id = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  feedbackQueueChain = feedbackQueueChain
+    .then(async () => {
+      const existing =
+        (await loadRawJson<QueuedFeedbackItem[]>(PENDING_FEEDBACK_KEY)) ?? [];
+      const list = Array.isArray(existing) ? existing : [];
+      const next = [...list, { ...item, id }].slice(-MAX_PENDING_FEEDBACK);
+      await saveJson(PENDING_FEEDBACK_KEY, next);
+      saved = true;
+    })
+    .catch(() => {
+      saved = false;
+    });
+  return feedbackQueueChain.then(() => saved);
+}
+
+function removeProcessedFeedback(processedIds: Set<string>): Promise<number> {
+  let remainingCount = 0;
+  feedbackQueueChain = feedbackQueueChain
+    .then(async () => {
+      const latest =
+        (await loadRawJson<QueuedFeedbackItem[]>(PENDING_FEEDBACK_KEY)) ?? [];
+      const list = Array.isArray(latest) ? latest : [];
+      const remaining = list
+        .filter((entry, idx) => {
+          const key = entry?.id ?? `legacy-${idx}`;
+          return !processedIds.has(key);
+        })
+        .slice(-MAX_PENDING_FEEDBACK);
+      remainingCount = remaining.length;
+      await saveJson(
+        PENDING_FEEDBACK_KEY,
+        remaining.length > 0 ? remaining : null
+      );
+    })
+    .catch(() => {
+      // Non-fatal storage error
+    });
+  return feedbackQueueChain.then(() => remainingCount);
 }
 
 let inFlightFeedbackFlush: Promise<{ flushed: number; remaining: number }> | null =
@@ -121,6 +156,7 @@ export async function flushPendingFeedback(): Promise<{
 
   inFlightFeedbackFlush = (async () => {
     try {
+      await feedbackQueueChain;
       const existing =
         (await loadRawJson<QueuedFeedbackItem[]>(PENDING_FEEDBACK_KEY)) ?? [];
       if (!Array.isArray(existing) || existing.length === 0) {
@@ -128,11 +164,15 @@ export async function flushPendingFeedback(): Promise<{
       }
 
       let flushed = 0;
-      const remaining: QueuedFeedbackItem[] = [];
+      const processedIds = new Set<string>();
 
       for (let i = 0; i < existing.length; i++) {
         const item = existing[i];
-        if (!item || typeof item.message !== 'string') continue;
+        const key = item?.id ?? `legacy-${i}`;
+        if (!item || typeof item.message !== 'string') {
+          processedIds.add(key);
+          continue;
+        }
 
         const outcome = await postFeedbackPayload({
           app: item.app,
@@ -146,20 +186,19 @@ export async function flushPendingFeedback(): Promise<{
 
         if (outcome.kind === 'ok') {
           flushed += 1;
+          processedIds.add(key);
         } else if (outcome.kind === 'permanent_error') {
-          // Drop permanently invalid items so they don't block the outbox
-          continue;
+          processedIds.add(key);
         } else {
-          remaining.push(...existing.slice(i));
           break;
         }
       }
 
-      await saveJson(
-        PENDING_FEEDBACK_KEY,
-        remaining.length > 0 ? remaining : null
-      );
-      return { flushed, remaining: remaining.length };
+      const remaining =
+        processedIds.size > 0
+          ? await removeProcessedFeedback(processedIds)
+          : existing.length;
+      return { flushed, remaining };
     } catch {
       return { flushed: 0, remaining: 0 };
     } finally {
@@ -179,7 +218,7 @@ export async function flushPendingFeedback(): Promise<{
 export async function submitFeedback(
   submission: FeedbackSubmission
 ): Promise<FeedbackResult> {
-  const payload: Omit<QueuedFeedbackItem, 'queuedAt'> = {
+  const payload: Omit<QueuedFeedbackItem, 'id' | 'queuedAt'> = {
     app: submission.app,
     version: submission.version ?? '',
     category: submission.category,
