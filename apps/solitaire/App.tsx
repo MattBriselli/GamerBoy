@@ -44,6 +44,7 @@ import { GameScreen } from './src/screens/GameScreen';
 import { HomeScreen } from './src/screens/HomeScreen';
 import { LeaderboardModal } from './src/screens/LeaderboardModal';
 import { StatsModal } from './src/screens/StatsModal';
+import { StyleModal } from './src/screens/StyleModal';
 import {
   DEFAULT_SETTINGS,
   DEFAULT_STATS,
@@ -116,6 +117,7 @@ export default function App() {
   const [activeGame, setActiveGame] = useState<GameState | null>(null);
   const [identity, setIdentity] = useState<PlayerIdentity | null>(null);
   const [statsModalVisible, setStatsModalVisible] = useState(false);
+  const [styleModalVisible, setStyleModalVisible] = useState(false);
   const [leaderboardModalVisible, setLeaderboardModalVisible] = useState(false);
   const [feedbackModalVisible, setFeedbackModalVisible] = useState(false);
   const [reviewPromptVisible, setReviewPromptVisible] = useState(false);
@@ -357,9 +359,15 @@ export default function App() {
       resolveTheme(
         settings.themeId,
         settings.cardBackId,
-        settings.fourColorDeck ?? false
+        settings.fourColorDeck ?? false,
+        settings.cardFaceId ?? 'classic'
       ),
-    [settings.themeId, settings.cardBackId, settings.fourColorDeck]
+    [
+      settings.themeId,
+      settings.cardBackId,
+      settings.fourColorDeck,
+      settings.cardFaceId,
+    ]
   );
 
   const updateSettings = useCallback((partial: Partial<UserSettings>) => {
@@ -391,6 +399,9 @@ export default function App() {
     }
     if (partial.cardBackId !== undefined && partial.cardBackId !== prev.cardBackId) {
       settingEvents.push({ type: 'setting', app: 'gb-solitaire', key: 'card_back', value: partial.cardBackId });
+    }
+    if (partial.cardFaceId !== undefined && partial.cardFaceId !== prev.cardFaceId) {
+      settingEvents.push({ type: 'setting', app: 'gb-solitaire', key: 'card_face', value: partial.cardFaceId });
     }
     if (partial.drawMode !== undefined && partial.drawMode !== prev.drawMode) {
       settingEvents.push({ type: 'setting', app: 'gb-solitaire', key: 'draw_mode', value: partial.drawMode === 3 ? 'draw3' : 'draw1' });
@@ -659,6 +670,11 @@ export default function App() {
             trackFeatureEvent('gb-solitaire', 'leaderboard_open');
             setLeaderboardModalVisible(true);
           }}
+          onOpenStyle={() => {
+            cancelReviewPromptTimer();
+            trackFeatureEvent('gb-solitaire', 'style_open');
+            setStyleModalVisible(true);
+          }}
           onOpenStats={() => {
             cancelReviewPromptTimer();
             setStatsModalVisible(true);
@@ -697,6 +713,7 @@ export default function App() {
           newlyUnlockedBadges={newlyUnlockedBadges}
           isPaused={
             statsModalVisible ||
+            styleModalVisible ||
             leaderboardModalVisible ||
             feedbackModalVisible ||
             reviewPromptVisible
@@ -736,9 +753,21 @@ export default function App() {
               maybeRequestStoreReview(currentStats.gamesWon);
             }
           }}
+          onOpenStyle={() => {
+            trackFeatureEvent('gb-solitaire', 'style_open');
+            setStyleModalVisible(true);
+          }}
           onOpenStats={() => setStatsModalVisible(true)}
         />
       )}
+
+      <StyleModal
+        visible={styleModalVisible}
+        theme={theme}
+        settings={settings}
+        onClose={() => setStyleModalVisible(false)}
+        onUpdateSettings={updateSettings}
+      />
 
       <StatsModal
         visible={statsModalVisible}

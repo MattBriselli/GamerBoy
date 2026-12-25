@@ -32,11 +32,20 @@ export interface HomeScreenProps {
   onStartStandardDeal: () => void;
   onOpenDailyChallenge: () => void;
   onOpenLeaderboard: () => void;
+  onOpenStyle: () => void;
   onOpenStats: () => void;
   onOpenFeedback: () => void;
   onChangeDrawMode: (mode: DrawMode) => void;
   onChangeTheme: (themeId: ThemeId) => void;
 }
+
+const HERO_BACK: Card = {
+  id: 'hero-back',
+  suit: 'clubs',
+  rank: 1,
+  color: 'black',
+  faceUp: false,
+};
 
 const HERO_SPADE: Card = {
   id: 'hero-s1',
@@ -66,6 +75,7 @@ export function HomeScreen({
   onStartStandardDeal,
   onOpenDailyChallenge,
   onOpenLeaderboard,
+  onOpenStyle,
   onOpenStats,
   onOpenFeedback,
   onChangeDrawMode,
@@ -81,9 +91,26 @@ export function HomeScreen({
           contentContainerStyle={styles.scrollContent}
           showsVerticalScrollIndicator={false}
         >
-          {/* Top Utility Bar with Prominent Settings Button */}
+          {/* Top Utility Bar with Style & Settings Buttons */}
           <View style={styles.topUtilityRow}>
-            <View />
+            <Pressable
+              onPress={onOpenStyle}
+              style={({ pressed }) => [
+                styles.settingsChip,
+                {
+                  backgroundColor: theme.surface,
+                  borderColor: theme.surfaceBorder,
+                  opacity: pressed ? 0.75 : 1,
+                },
+              ]}
+              accessibilityRole="button"
+              accessibilityLabel="Customize card faces, backs, and table felt"
+            >
+              <Text style={styles.settingsChipIcon}>🎨</Text>
+              <Text style={[styles.settingsChipText, { color: theme.textPrimary }]}>
+                Card Style
+              </Text>
+            </Pressable>
             <Pressable
               onPress={onOpenStats}
               style={({ pressed }) => [
@@ -104,16 +131,27 @@ export function HomeScreen({
             </Pressable>
           </View>
 
-          {/* Brand Header & Hero Cards */}
+          {/* Brand Header & Hero Cards (tappable to customize Deck & Style) */}
           <View style={styles.heroSection}>
-            <View style={styles.heroCardsCluster}>
-              <View style={{ transform: [{ rotate: '-10deg' }, { translateX: 8 }] }}>
-                <PlayingCard card={HERO_SPADE} width={58} height={82} theme={theme} />
+            <Pressable
+              onPress={onOpenStyle}
+              style={({ pressed }) => [
+                styles.heroCardsCluster,
+                { opacity: pressed ? 0.85 : 1 },
+              ]}
+              accessibilityRole="button"
+              accessibilityLabel="Preview and customize card face and back"
+            >
+              <View style={{ transform: [{ rotate: '-15deg' }, { translateX: 14 }, { translateY: 4 }] }}>
+                <PlayingCard card={HERO_BACK} width={54} height={76} theme={theme} />
               </View>
-              <View style={{ transform: [{ rotate: '9deg' }, { translateX: -8 }] }}>
-                <PlayingCard card={HERO_HEART} width={58} height={82} theme={theme} />
+              <View style={{ transform: [{ rotate: '-2deg' }, { translateY: -2 }], zIndex: 2 }}>
+                <PlayingCard card={HERO_SPADE} width={56} height={80} theme={theme} />
               </View>
-            </View>
+              <View style={{ transform: [{ rotate: '12deg' }, { translateX: -14 }, { translateY: 4 }], zIndex: 3 }}>
+                <PlayingCard card={HERO_HEART} width={56} height={80} theme={theme} />
+              </View>
+            </Pressable>
 
             <Text style={[styles.brandEyebrow, { color: theme.accent }]}>
               GAMERBOY STUDIO
@@ -395,14 +433,26 @@ export function HomeScreen({
 
             {/* Theme Swatches */}
             <View style={{ marginTop: 12 }}>
-              <Text
-                style={[
-                  styles.prefLabel,
-                  { color: theme.textSecondary, marginBottom: 8 },
-                ]}
-              >
-                Table Felt
-              </Text>
+              <View style={styles.prefLabelRow}>
+                <Text
+                  style={[
+                    styles.prefLabel,
+                    { color: theme.textSecondary },
+                  ]}
+                >
+                  Table Felt
+                </Text>
+                <Pressable
+                  onPress={onOpenStyle}
+                  style={({ pressed }) => ({ opacity: pressed ? 0.65 : 1 })}
+                  accessibilityRole="button"
+                  accessibilityLabel="Customize card faces and backs"
+                >
+                  <Text style={[styles.prefActionLink, { color: theme.accent }]}>
+                    Faces &amp; Backs ›
+                  </Text>
+                </Pressable>
+              </View>
               <ScrollView
                 horizontal
                 showsHorizontalScrollIndicator={false}
@@ -658,6 +708,16 @@ const styles = StyleSheet.create({
   prefLabel: {
     fontSize: 13,
     fontWeight: '700',
+  },
+  prefLabelRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 8,
+  },
+  prefActionLink: {
+    fontSize: 12,
+    fontWeight: '800',
   },
   segmentedGroup: {
     flexDirection: 'row',

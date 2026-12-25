@@ -12,7 +12,28 @@ export type CardBackId =
   | 'crimson'
   | 'forest'
   | 'obsidian'
-  | 'sunset';
+  | 'sunset'
+  | 'indigo'
+  | 'arcade'
+  | 'linen';
+
+export type CardBackPattern =
+  | 'medallion'
+  | 'diamond'
+  | 'lattice'
+  | 'deco'
+  | 'stripes'
+  | 'constellation'
+  | 'pixel'
+  | 'tattersall';
+
+export type CardFaceId =
+  | 'classic'
+  | 'jumbo'
+  | 'dark'
+  | 'vintage'
+  | 'minimal'
+  | 'arcade';
 
 export interface CardBackStyle {
   id: CardBackId;
@@ -20,7 +41,23 @@ export interface CardBackStyle {
   primary: string;
   secondary: string;
   trim: string;
+  accent?: string;
   glyph: string;
+  pattern: CardBackPattern;
+}
+
+export interface CardFaceStyle {
+  id: CardFaceId;
+  name: string;
+  subtitle: string;
+  isDark: boolean;
+  background?: string;
+  border?: string;
+  innerBorder?: string;
+  red?: string;
+  black?: string;
+  blue?: string;
+  green?: string;
 }
 
 export interface AppTheme {
@@ -42,6 +79,9 @@ export interface AppTheme {
   slotBorder: string;
   cardFace: string;
   cardBorder: string;
+  cardFaceId?: CardFaceId;
+  cardFaceIsDark?: boolean;
+  cardFaceInnerBorder?: string;
   cardRed: string;
   cardBlack: string;
   cardBlue?: string;
@@ -50,7 +90,9 @@ export interface AppTheme {
   cardBackPrimary: string;
   cardBackSecondary: string;
   cardBackTrim: string;
+  cardBackAccent?: string;
   cardBackGlyph?: string;
+  cardBackPattern?: CardBackPattern;
   hintGlow: string;
   success: string;
 }
@@ -81,6 +123,7 @@ export const THEMES: Record<ThemeId, AppTheme> = {
     cardBackSecondary: '#0F254C',
     cardBackTrim: '#E8C56B',
     cardBackGlyph: '✦',
+    cardBackPattern: 'medallion',
     hintGlow: '#F4C44E',
     success: '#34D399',
   },
@@ -108,7 +151,8 @@ export const THEMES: Record<ThemeId, AppTheme> = {
     cardBackPrimary: '#312E81',
     cardBackSecondary: '#1E1B4B',
     cardBackTrim: '#818CF8',
-    cardBackGlyph: '✦',
+    cardBackGlyph: '✧',
+    cardBackPattern: 'constellation',
     hintGlow: '#38BDF8',
     success: '#4ADE80',
   },
@@ -137,6 +181,7 @@ export const THEMES: Record<ThemeId, AppTheme> = {
     cardBackSecondary: '#581C0C',
     cardBackTrim: '#FCD34D',
     cardBackGlyph: '✦',
+    cardBackPattern: 'medallion',
     hintGlow: '#D97706',
     success: '#059669',
   },
@@ -165,6 +210,7 @@ export const THEMES: Record<ThemeId, AppTheme> = {
     cardBackSecondary: '#450A0A',
     cardBackTrim: '#F3CF86',
     cardBackGlyph: '♛',
+    cardBackPattern: 'diamond',
     hintGlow: '#F3CF86',
     success: '#34D399',
   },
@@ -193,6 +239,7 @@ export const THEMES: Record<ThemeId, AppTheme> = {
     cardBackSecondary: '#134E4A',
     cardBackTrim: '#99F6E4',
     cardBackGlyph: '❖',
+    cardBackPattern: 'lattice',
     hintGlow: '#5EEAD4',
     success: '#4ADE80',
   },
@@ -221,6 +268,7 @@ export const THEMES: Record<ThemeId, AppTheme> = {
     cardBackSecondary: '#09090B',
     cardBackTrim: '#EAB308',
     cardBackGlyph: '♠',
+    cardBackPattern: 'deco',
     hintGlow: '#EAB308',
     success: '#4ADE80',
   },
@@ -243,6 +291,7 @@ export const CARD_BACKS: Record<Exclude<CardBackId, 'match'>, CardBackStyle> = {
     secondary: '#0F254C',
     trim: '#E8C56B',
     glyph: '✦',
+    pattern: 'medallion',
   },
   crimson: {
     id: 'crimson',
@@ -251,6 +300,7 @@ export const CARD_BACKS: Record<Exclude<CardBackId, 'match'>, CardBackStyle> = {
     secondary: '#4C0519',
     trim: '#FDE68A',
     glyph: '♛',
+    pattern: 'diamond',
   },
   forest: {
     id: 'forest',
@@ -259,6 +309,7 @@ export const CARD_BACKS: Record<Exclude<CardBackId, 'match'>, CardBackStyle> = {
     secondary: '#052E16',
     trim: '#86EFAC',
     glyph: '❀',
+    pattern: 'lattice',
   },
   obsidian: {
     id: 'obsidian',
@@ -267,14 +318,47 @@ export const CARD_BACKS: Record<Exclude<CardBackId, 'match'>, CardBackStyle> = {
     secondary: '#09090B',
     trim: '#EAB308',
     glyph: '♠',
+    pattern: 'deco',
   },
   sunset: {
     id: 'sunset',
-    name: 'Sunset Amber',
+    name: 'Sunset Rays',
     primary: '#9A3412',
     secondary: '#431407',
     trim: '#FDBA74',
+    accent: '#FB923C',
     glyph: '☀',
+    pattern: 'stripes',
+  },
+  indigo: {
+    id: 'indigo',
+    name: 'Starlight',
+    primary: '#312E81',
+    secondary: '#17153B',
+    trim: '#C4B5FD',
+    accent: '#818CF8',
+    glyph: '✧',
+    pattern: 'constellation',
+  },
+  arcade: {
+    id: 'arcade',
+    name: 'Retro Neon',
+    primary: '#1E1B4B',
+    secondary: '#0B0D21',
+    trim: '#38BDF8',
+    accent: '#FF3B8D',
+    glyph: '◆',
+    pattern: 'pixel',
+  },
+  linen: {
+    id: 'linen',
+    name: 'Ivory Club',
+    primary: '#F6EFE2',
+    secondary: '#E6DAC2',
+    trim: '#1E3A5F',
+    accent: '#9F1239',
+    glyph: '♣',
+    pattern: 'tattersall',
   },
 };
 
@@ -286,33 +370,131 @@ export const CARD_BACK_LIST: CardBackStyle[] = [
     secondary: '#0F172A',
     trim: '#F4C44E',
     glyph: '✦',
+    pattern: 'medallion',
   },
   CARD_BACKS.royal,
   CARD_BACKS.crimson,
   CARD_BACKS.forest,
   CARD_BACKS.obsidian,
   CARD_BACKS.sunset,
+  CARD_BACKS.indigo,
+  CARD_BACKS.arcade,
+  CARD_BACKS.linen,
+];
+
+export const CARD_FACES: Record<CardFaceId, CardFaceStyle> = {
+  classic: {
+    id: 'classic',
+    name: 'Classic',
+    subtitle: 'Crisp linen stock & balanced court crests',
+    isDark: false,
+  },
+  jumbo: {
+    id: 'jumbo',
+    name: 'Large Print',
+    subtitle: 'Oversized bold ranks for effortless scanning',
+    isDark: false,
+    background: '#FFFFFF',
+    border: '#CBD5E1',
+    red: '#DC2626',
+    black: '#0F172A',
+    blue: '#1D4ED8',
+    green: '#15803D',
+  },
+  dark: {
+    id: 'dark',
+    name: 'Midnight',
+    subtitle: 'Low-glare OLED slate cards with luminous ink',
+    isDark: true,
+    background: '#192130',
+    border: '#364359',
+    innerBorder: 'rgba(248, 250, 252, 0.08)',
+    red: '#FB7185',
+    black: '#F8FAFC',
+    blue: '#60A5FA',
+    green: '#34D399',
+  },
+  vintage: {
+    id: 'vintage',
+    name: 'Heritage',
+    subtitle: 'Warm parchment stock with classic serif crests',
+    isDark: false,
+    background: '#F6ECD8',
+    border: '#C6B38E',
+    innerBorder: 'rgba(133, 102, 58, 0.34)',
+    red: '#9F1239',
+    black: '#231F20',
+    blue: '#1E40AF',
+    green: '#166534',
+  },
+  minimal: {
+    id: 'minimal',
+    name: 'Modern',
+    subtitle: 'Clean Swiss typography & uncluttered face',
+    isDark: false,
+    background: '#FFFFFF',
+    border: '#E2E8F0',
+    red: '#E11D48',
+    black: '#111827',
+    blue: '#2563EB',
+    green: '#16A34A',
+  },
+  arcade: {
+    id: 'arcade',
+    name: 'GamerBoy',
+    subtitle: 'Deep indigo cartridge stock with neon ink',
+    isDark: true,
+    background: '#111428',
+    border: '#4F46E5',
+    innerBorder: 'rgba(56, 189, 248, 0.3)',
+    red: '#FF3B8D',
+    black: '#38BDF8',
+    blue: '#FACC15',
+    green: '#4ADE80',
+  },
+};
+
+export const CARD_FACE_LIST: CardFaceStyle[] = [
+  CARD_FACES.classic,
+  CARD_FACES.jumbo,
+  CARD_FACES.dark,
+  CARD_FACES.vintage,
+  CARD_FACES.minimal,
+  CARD_FACES.arcade,
 ];
 
 export function resolveTheme(
   themeId: ThemeId,
   cardBackId: CardBackId = 'match',
-  fourColorDeck: boolean = false
+  fourColorDeck: boolean = false,
+  cardFaceId: CardFaceId = 'classic'
 ): AppTheme {
   const base = THEMES[themeId] ?? THEMES.emerald;
   const back = cardBackId === 'match' ? null : CARD_BACKS[cardBackId];
+  const face = CARD_FACES[cardFaceId] ?? CARD_FACES.classic;
   return {
     ...base,
+    cardFaceId: face.id,
+    cardFaceIsDark: face.isDark,
+    cardFaceInnerBorder: face.innerBorder,
+    cardFace: face.background ?? base.cardFace,
+    cardBorder: face.border ?? base.cardBorder,
+    cardRed: face.red ?? base.cardRed,
+    cardBlack: face.black ?? base.cardBlack,
+    cardBlue: face.blue ?? base.cardBlue ?? '#1D4ED8',
+    cardGreen: face.green ?? base.cardGreen ?? '#15803D',
     ...(back
       ? {
           cardBackPrimary: back.primary,
           cardBackSecondary: back.secondary,
           cardBackTrim: back.trim,
+          cardBackAccent: back.accent,
           cardBackGlyph: back.glyph,
+          cardBackPattern: back.pattern,
         }
-      : {}),
+      : {
+          cardBackPattern: base.cardBackPattern ?? 'medallion',
+        }),
     fourColorDeck,
-    cardBlue: base.cardBlue ?? '#1D4ED8',
-    cardGreen: base.cardGreen ?? '#15803D',
   };
 }

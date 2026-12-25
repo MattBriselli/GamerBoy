@@ -28,6 +28,7 @@ export type TelemetrySettingKey =
   | 'haptics'
   | 'theme'
   | 'card_back'
+  | 'card_face'
   | 'draw_mode';
 
 export type CrossPromoEvent = 'impression' | 'click';
@@ -50,6 +51,7 @@ export type FeatureTelemetryEventName =
   | 'share_seed'
   | 'daily_open'
   | 'leaderboard_open'
+  | 'style_open'
   | 'handle_reroll'
   | 'privacy_options'
   | 'ad_error'

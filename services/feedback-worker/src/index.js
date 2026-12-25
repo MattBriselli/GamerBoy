@@ -30,6 +30,7 @@ const VALID_SETTING_KEYS = new Set([
   'haptics',
   'theme',
   'card_back',
+  'card_face',
   'draw_mode',
 ]);
 const VALID_CROSS_PROMO_EVENTS = new Set(['impression', 'click']);
@@ -52,6 +53,7 @@ const VALID_FEATURE_EVENTS = new Set([
   'share_seed',
   'daily_open',
   'leaderboard_open',
+  'style_open',
   'handle_reroll',
   'privacy_options',
   'ad_error',

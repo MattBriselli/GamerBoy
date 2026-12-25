@@ -1,4 +1,11 @@
-import { CardBackId, loadJson, loadRawJson, saveJson, ThemeId } from '@gamerboy/core';
+import {
+  CardBackId,
+  CardFaceId,
+  loadJson,
+  loadRawJson,
+  saveJson,
+  ThemeId,
+} from '@gamerboy/core';
 import { DrawMode, GameState } from '../engine/types';
 
 const KEYS = {
@@ -11,6 +18,7 @@ export interface UserSettings {
   drawMode: DrawMode;
   themeId: ThemeId;
   cardBackId: CardBackId;
+  cardFaceId: CardFaceId;
   hapticsEnabled: boolean;
   victoryCascadeEnabled: boolean;
   showTimerAndScore: boolean;
@@ -39,6 +47,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   drawMode: 1,
   themeId: 'emerald',
   cardBackId: 'match',
+  cardFaceId: 'classic',
   hapticsEnabled: true,
   victoryCascadeEnabled: true,
   showTimerAndScore: true,

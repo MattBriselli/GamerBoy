@@ -11,15 +11,18 @@ import {
   Text,
   View,
 } from 'react-native';
-import { LinearGradient } from 'expo-linear-gradient';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { Card, PlayingCard } from '@gamerboy/card-kit';
 import {
   AppTheme,
   CARD_BACK_LIST,
+  CARD_FACE_LIST,
   CardBackId,
+  CardFaceId,
   CHAMPION_BADGES,
   openStoreReviewPage,
   PlayerIdentity,
+  resolveTheme,
   THEME_LIST,
   ThemeId,
   trackFeatureEvent,
@@ -32,6 +35,22 @@ import { formatDuration } from '../components/TopHud';
 import { ACHIEVEMENTS } from '../engine/achievements';
 import { DrawMode } from '../engine/types';
 import { PlayerStats, UserSettings } from '../storage/persistence';
+
+const SAMPLE_BACK_CARD: Card = {
+  id: 'settings-sample-back',
+  suit: 'spades',
+  rank: 1,
+  color: 'black',
+  faceUp: false,
+};
+
+const SAMPLE_FACE_CARD: Card = {
+  id: 'settings-sample-face',
+  suit: 'hearts',
+  rank: 12,
+  color: 'red',
+  faceUp: true,
+};
 
 export interface StatsModalProps {
   visible: boolean;
@@ -452,6 +471,64 @@ export function StatsModal({
               })}
             </View>
 
+            {/* Card Face Selector */}
+            <Text
+              style={[
+                styles.sectionHeader,
+                { color: theme.accent, marginTop: 22 },
+              ]}
+            >
+              CARD FACE
+            </Text>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.cardBackRow}
+            >
+              {CARD_FACE_LIST.map((face) => {
+                const active = (settings.cardFaceId ?? 'classic') === face.id;
+                const facePreviewTheme = resolveTheme(
+                  settings.themeId,
+                  settings.cardBackId ?? 'match',
+                  settings.fourColorDeck ?? false,
+                  face.id
+                );
+
+                return (
+                  <Pressable
+                    key={face.id}
+                    onPress={() =>
+                      onUpdateSettings({ cardFaceId: face.id as CardFaceId })
+                    }
+                    style={[
+                      styles.cardBackTile,
+                      {
+                        backgroundColor: theme.surface,
+                        borderColor: active ? theme.accent : theme.surfaceBorder,
+                        borderWidth: active ? 2 : 1,
+                      },
+                    ]}
+                  >
+                    <PlayingCard
+                      card={SAMPLE_FACE_CARD}
+                      width={46}
+                      height={64}
+                      theme={facePreviewTheme}
+                    />
+                    <Text
+                      style={[
+                        styles.cardBackLabel,
+                        { color: active ? theme.accent : theme.textSecondary },
+                      ]}
+                      numberOfLines={1}
+                    >
+                      {face.name}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+
             {/* Card Back Selector */}
             <Text
               style={[
@@ -468,14 +545,12 @@ export function StatsModal({
             >
               {CARD_BACK_LIST.map((back) => {
                 const active = (settings.cardBackId ?? 'match') === back.id;
-                const previewPrimary =
-                  back.id === 'match' ? theme.cardBackPrimary : back.primary;
-                const previewSecondary =
-                  back.id === 'match' ? theme.cardBackSecondary : back.secondary;
-                const previewTrim =
-                  back.id === 'match' ? theme.cardBackTrim : back.trim;
-                const previewGlyph =
-                  back.id === 'match' ? theme.cardBackGlyph ?? '✦' : back.glyph;
+                const backPreviewTheme = resolveTheme(
+                  settings.themeId,
+                  back.id,
+                  settings.fourColorDeck ?? false,
+                  settings.cardFaceId ?? 'classic'
+                );
 
                 return (
                   <Pressable
@@ -492,28 +567,12 @@ export function StatsModal({
                       },
                     ]}
                   >
-                    <LinearGradient
-                      colors={[previewPrimary, previewSecondary]}
-                      start={{ x: 0, y: 0 }}
-                      end={{ x: 1, y: 1 }}
-                      style={styles.miniCardBack}
-                    >
-                      <View
-                        style={[
-                          styles.miniCardInner,
-                          { borderColor: previewTrim },
-                        ]}
-                      >
-                        <Text
-                          style={[
-                            styles.miniCardGlyph,
-                            { color: previewTrim },
-                          ]}
-                        >
-                          {previewGlyph}
-                        </Text>
-                      </View>
-                    </LinearGradient>
+                    <PlayingCard
+                      card={SAMPLE_BACK_CARD}
+                      width={46}
+                      height={64}
+                      theme={backPreviewTheme}
+                    />
                     <Text
                       style={[
                         styles.cardBackLabel,
@@ -1098,23 +1157,6 @@ const styles = StyleSheet.create({
     padding: 8,
     alignItems: 'center',
     gap: 6,
-  },
-  miniCardBack: {
-    width: 46,
-    height: 64,
-    borderRadius: 6,
-    padding: 3,
-  },
-  miniCardInner: {
-    flex: 1,
-    borderWidth: 1,
-    borderRadius: 4,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  miniCardGlyph: {
-    fontSize: 14,
-    fontWeight: '800',
   },
   cardBackLabel: {
     fontSize: 11,

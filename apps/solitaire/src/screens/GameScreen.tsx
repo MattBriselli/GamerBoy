@@ -60,6 +60,7 @@ export interface GameScreenProps {
   onPlayCustomSeed: (seed: number) => GameState;
   onReplayCurrentSeed: () => GameState;
   onBackToMenu: () => void;
+  onOpenStyle: () => void;
   onOpenStats: () => void;
 }
 
@@ -82,6 +83,7 @@ export function GameScreen({
   onPlayCustomSeed,
   onReplayCurrentSeed,
   onBackToMenu,
+  onOpenStyle,
   onOpenStats,
 }: GameScreenProps) {
   const [activeHint, setActiveHint] = useState<HintSuggestion | null>(null);
@@ -491,7 +493,7 @@ export function GameScreen({
           isAutoCompleting={isAutoCompleting && !game.isWon}
           hintMessage={activeHint?.description ?? null}
           onNewDealPress={() => setDealMenuVisible(true)}
-          onSettingsPress={onOpenStats}
+          onSettingsPress={onOpenStyle}
           onHintPress={handleHint}
           onUndoPress={handleUndo}
           onAutoCompletePress={() => {

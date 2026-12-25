@@ -23,6 +23,7 @@ import {
 import { Card, GameState } from '../src/engine/types';
 import {
   CARD_BACK_LIST,
+  CARD_FACE_LIST,
   resolveTheme,
   THEME_LIST,
 } from '../../../packages/core/src/themes';
@@ -249,23 +250,36 @@ runTest('Achievements unlock cleanly on milestones and never double-fire', () =>
   expect(secondEval.newlyUnlocked.length === 0, 'already-earned badges do not re-trigger');
 });
 
-runTest('Themes and independent Card Backs resolve cleanly', () => {
+runTest('Themes, Card Faces, and independent Card Backs resolve cleanly', () => {
   expect(THEME_LIST.length === 6, '6 table felts available');
-  expect(CARD_BACK_LIST.length === 6, '6 card back options available');
+  expect(CARD_BACK_LIST.length === 9, '9 card back options available');
+  expect(CARD_FACE_LIST.length === 6, '6 card face options available');
 
   const matched = resolveTheme('obsidian', 'match');
   expect(matched.id === 'obsidian', 'obsidian felt resolved');
   expect(matched.cardBackGlyph === '♠', 'obsidian default glyph preserved');
+  expect(matched.cardBackPattern === 'deco', 'obsidian default back pattern preserved');
+  expect(matched.cardFaceId === 'classic', 'card face defaults to classic');
 
   const mixed = resolveTheme('emerald', 'sunset');
   expect(mixed.id === 'emerald', 'emerald felt preserved');
   expect(mixed.cardBackGlyph === '☀', 'sunset card back glyph applied');
   expect(mixed.cardBackPrimary === '#9A3412', 'sunset card back primary applied');
+  expect(mixed.cardBackPattern === 'stripes', 'sunset card back pattern applied');
   expect(mixed.fourColorDeck === false, 'fourColorDeck defaults to false');
 
-  const fourColor = resolveTheme('emerald', 'match', true);
-  expect(fourColor.fourColorDeck === true, 'fourColorDeck enabled');
-  expect(Boolean(fourColor.cardBlue && fourColor.cardGreen), 'blue and green inks present');
+  const darkFace = resolveTheme('emerald', 'arcade', true, 'dark');
+  expect(darkFace.cardFaceId === 'dark', 'midnight dark card face applied');
+  expect(darkFace.cardFaceIsDark === true, 'dark card face flag set');
+  expect(darkFace.cardFace === '#192130', 'dark card stock color applied');
+  expect(darkFace.cardBackPattern === 'pixel', 'arcade card back pattern applied');
+  expect(darkFace.fourColorDeck === true, 'fourColorDeck enabled');
+  expect(Boolean(darkFace.cardBlue && darkFace.cardGreen), 'blue and green inks present');
+
+  const vintageFace = resolveTheme('ivory', 'linen', false, 'vintage');
+  expect(vintageFace.cardFaceId === 'vintage', 'vintage face applied');
+  expect(vintageFace.cardBackPattern === 'tattersall', 'ivory club back pattern applied');
+  expect(Boolean(vintageFace.cardFaceInnerBorder), 'vintage inner border present');
 });
 
 runTest('Left-Handed Layout mirrors Stock/Waste to right and Foundations to left without overlap', () => {
