@@ -10,15 +10,10 @@ Living backlog. Agents: surface the open items here at the end of each GamerBoy 
 - [x] Apple App Review approval → **LIVE** at `https://apps.apple.com/us/app/gamerboy-solitaire/id6843199668` (released `2026-12-23T09:26:24Z`)
 - [x] Mark Matt's iPhone as Owner Device (and removed visible toggle from Settings; invisible `gamerboy://owner` link preserved)
 - [x] AdMob App Readiness approved (`2026-12-25`) — live muted gameplay banners (`ca-app-pub-9445578878788319/2666821975`) cleared to serve on iOS (verify **Payments / Tax** profile in AdMob so payouts aren't held)
-- [x] `1.0.1` (Build 8) native build uploaded to App Store Connect via free local Xcode (`2026-12-25`, includes 48 Google `skAdNetworkItems` + `gamerboy://` scheme)
-- [ ] **NEXT ACTION #1 — Submit `1.0.1` (Build 8) in App Store Connect:**
-  1. Create iOS Version `1.0.1` → attach Build `8`
-  2. Replace the two **"zero ads"** lines in **Description** with *"non-intrusive, muted banners — zero pop-ups or interruptions"*
-  3. Switch **Marketing URL** to `https://mattbriselli.com` (`app-ads.txt` already live there)
-  4. Update **App Privacy** to add anonymous leaderboard `User ID` (App Functionality, Not Linked) + `Gameplay Content`
-  5. Click **Submit for Review**
+- [x] `1.1.0` (Build 11) native build uploaded via free local Xcode + submitted to App Store Review via automated App Store Connect CLI (`scripts/asc.mjs`, `WAITING_FOR_REVIEW`, includes 48 Google `skAdNetworkItems`, `expo-audio`, Style Studio, safe auto-foundation, offline resilience, and plain-English deal copy)
+- [x] Studio rules codified in `STUDIO_PLAYBOOK.md` & `AGENTS.md`, and shared sound engine, rating modal/review helper, and daily reminder promoted into `@gamerboy/core`
 - [x] Refresh `mattbriselli.com` (`index.html`, `neomatt.html`, `llms.txt`, `resume.json` — live App Store link `id6843199668`, deployed `4da098c1`)
-- [ ] **NEXT ACTION #2 — Publish launch posts** (`r/iosgaming`, `r/solitaire`, `r/SideProject`, Show HN) once `1.0.1` is live (so App Store copy matches banners)
+- [ ] **NEXT ACTION — Publish launch posts** (`r/iosgaming`, `r/solitaire`, `r/SideProject`, Show HN) if desired once `1.1.0` is live (skipped for now)
 
 ## ⏸️ Android / Google Play (Parked for the Foreseeable Future)
 > **Decision (2026-12-23):** Staying iOS-first to avoid the 12-tester / 14-day personal Play Console gate. Revisit only if forming an LLC/Organization Play account (exempt from the tester gate) or if iOS traction warrants it.
@@ -58,8 +53,9 @@ Living backlog. Agents: surface the open items here at the end of each GamerBoy 
 - [ ] **Week 3+:** Additional `GB <Game>` originals & classics + expand cross-app promotion shelf
 
 ## 🔧 Shared platform
-- [x] Default TestFlight ship script (`npm run testflight` → `eas build -p ios --profile production --auto-submit`)
+- [x] Default TestFlight ship script (`npm run testflight` → local Xcode `--local --non-interactive` + `scripts/asc.mjs` App Store Connect REST API automation)
 - [x] `expo-updates` / `eas update` configured (`npm run ota` for instant OTA JS/UI patches)
+- [x] Shared `@gamerboy/core` studio utilities (`createSoundEngine`, `ReviewPromptModal`, `storeReview`, `dailyReminder`, `FeedbackModal`, `leaderboard` with `submissionId` idempotency) + codified `STUDIO_PLAYBOOK.md`
 - [x] Zero-ID Active User Pings (`dau_ping`/`wau_ping`/`mau_ping`) + Owner Device toggle (`@gamerboy/core` + `gamerboy-feedback` D1 `active_user_pings` → God Mode)
 - [x] **Global Daily & Weekly Leaderboards + Top-X Badges** (`gamerboy-leaderboards` Worker + D1, shared across all GamerBoy games via `@gamerboy/core`):
   - Generated Studio Handles (`Adjective + Noun + ##`, e.g. `VelvetAce42`) with 1-tap Reroll — zero login, zero UGC moderation risk

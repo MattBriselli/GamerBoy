@@ -6,9 +6,31 @@ const CORS_HEADERS = {
 
 const VALID_HANDLE_REGEX = /^[A-Z][a-z]{2,14}[A-Z][a-z]{2,14}\d{2}$/;
 const VALID_PLAYER_ID_REGEX = /^[a-zA-Z0-9_-]{8,64}$/;
+const VALID_SUBMISSION_ID_REGEX = /^[a-zA-Z0-9_-]{8,64}$/;
 const VALID_DAY_KEY_REGEX = /^\d{4}-\d{2}-\d{2}$/;
 const VALID_WEEK_KEY_REGEX = /^\d{4}-W\d{2}$/;
 const VALID_SORTS = new Set(['score', 'time', 'moves', 'streak']);
+
+function getGameScoreBounds(game) {
+  if (game === 'solitaire') {
+    return {
+      minScore: 1,
+      maxScore: 2000,
+      minTimeSeconds: 8,
+      maxTimeSeconds: 86400,
+      minMoves: 52,
+      maxMoves: 2000,
+    };
+  }
+  return {
+    minScore: 0,
+    maxScore: 1_000_000,
+    minTimeSeconds: 1,
+    maxTimeSeconds: 86400,
+    minMoves: 0,
+    maxMoves: 100_000,
+  };
+}
 const BOT_UA_REGEX =
   /bot|crawl|spider|slurp|mediapartners-google|adsbot-google|apis-google|google-read-aloud|google-inspectiontool|google-extended|chatgpt-user|perplexity-user|claude-user|meta-externalagent|anthropic-ai|headlesschrome|playwright|puppeteer|lighthouse|gtmetrix|pingdom|uptimerobot/i;
 const LEADERBOARD_WRITE_MAX_PER_HOUR = 45;
@@ -420,6 +442,9 @@ export default {
       const game = slugifyGame(payload?.game);
       const playerId = typeof payload?.playerId === 'string' ? payload.playerId.trim() : '';
       const handle = typeof payload?.handle === 'string' ? payload.handle.trim() : '';
+      const rawSubmissionId =
+        typeof payload?.submissionId === 'string' ? payload.submissionId.trim() : '';
+      const submissionId = rawSubmissionId || null;
       const score = Math.round(Number(payload?.score));
       const timeSeconds = Math.round(Number(payload?.timeSeconds));
       const moves = Math.round(Number(payload?.moves));
@@ -427,6 +452,7 @@ export default {
       const bestStreak = Math.max(currentStreak, clampStat(payload?.bestStreak, 10000));
       const gamesWon = clampStat(payload?.gamesWon, 100000);
       const gamesStarted = Math.max(gamesWon, clampStat(payload?.gamesStarted, 100000));
+      const bounds = getGameScoreBounds(game);
 
       if (!VALID_PLAYER_ID_REGEX.test(playerId)) {
         return jsonResponse({ ok: false, error: 'Invalid playerId' }, 400);
@@ -434,13 +460,20 @@ export default {
       if (!VALID_HANDLE_REGEX.test(handle)) {
         return jsonResponse({ ok: false, error: 'Invalid studio handle format' }, 400);
       }
-      if (!Number.isFinite(score) || score < 1 || score > 2000) {
+      if (submissionId && !VALID_SUBMISSION_ID_REGEX.test(submissionId)) {
+        return jsonResponse({ ok: false, error: 'Invalid submissionId' }, 400);
+      }
+      if (!Number.isFinite(score) || score < bounds.minScore || score > bounds.maxScore) {
         return jsonResponse({ ok: false, error: 'Invalid score range' }, 400);
       }
-      if (!Number.isFinite(timeSeconds) || timeSeconds < 8 || timeSeconds > 86400) {
+      if (
+        !Number.isFinite(timeSeconds) ||
+        timeSeconds < bounds.minTimeSeconds ||
+        timeSeconds > bounds.maxTimeSeconds
+      ) {
         return jsonResponse({ ok: false, error: 'Invalid time range' }, 400);
       }
-      if (!Number.isFinite(moves) || moves < 52 || moves > 2000) {
+      if (!Number.isFinite(moves) || moves < bounds.minMoves || moves > bounds.maxMoves) {
         return jsonResponse({ ok: false, error: 'Invalid moves range' }, 400);
       }
 
@@ -450,6 +483,53 @@ export default {
       // Always file under current UTC day to prevent past-date #1 badge exploits and local/UTC mismatches
       const dayKey = todayKey;
       const nowIso = now.toISOString();
+
+      if (submissionId) {
+        try {
+          const dedupeRes = await env.DB.prepare(
+            `INSERT OR IGNORE INTO leaderboard_submissions
+               (submission_id, game, player_id, created_at)
+             VALUES (?, ?, ?, ?)`
+          )
+            .bind(submissionId, game, playerId, nowIso)
+            .run();
+
+          const inserted = Number(dedupeRes?.meta?.changes ?? 1);
+          if (inserted === 0) {
+            const [daily, weekly, badges] = await Promise.all([
+              computePlayerRank(env.DB, game, 'daily', dayKey, playerId, 'score'),
+              computePlayerRank(env.DB, game, 'weekly', weekKey, playerId, 'score'),
+              computePlayerChampionBadges(env.DB, game, playerId, todayKey, weekKey),
+            ]);
+            return jsonResponse({
+              ok: true,
+              duplicate: true,
+              dayKey,
+              weekKey,
+              dailyRank: daily.rank,
+              dailyTotal: daily.totalPlayers,
+              weeklyRank: weekly.rank,
+              weeklyTotal: weekly.totalPlayers,
+              badges,
+            });
+          }
+
+          if (Math.random() < 0.05) {
+            const pruneCutoff = new Date(now.getTime() - 14 * 86400_000).toISOString();
+            env.DB.prepare(`DELETE FROM leaderboard_submissions WHERE created_at < ?`)
+              .bind(pruneCutoff)
+              .run()
+              .catch(() => {});
+          }
+        } catch (err) {
+          console.error(
+            JSON.stringify({
+              event: 'leaderboard_dedupe_error',
+              detail: String(err).slice(0, 200),
+            })
+          );
+        }
+      }
 
       await env.DB.prepare(
         `INSERT INTO leaderboard_scores

@@ -1,11 +1,17 @@
 import React from 'react';
 import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
-import type { AppTheme } from '@gamerboy/core';
+import type { AppTheme } from './themes';
 
 export interface ReviewPromptModalProps {
   visible: boolean;
   theme: AppTheme;
-  gamesWon: number;
+  appName: string;
+  emoji?: string;
+  title?: string;
+  subtitle: string;
+  primaryButtonLabel?: string;
+  secondaryButtonLabel?: string;
+  dismissLabel?: string;
   onRateApp: () => void;
   onSendFeedback: () => void;
   onDismiss: () => void;
@@ -15,7 +21,13 @@ export interface ReviewPromptModalProps {
 export function ReviewPromptModal({
   visible,
   theme,
-  gamesWon,
+  appName,
+  emoji = '🎮',
+  title,
+  subtitle,
+  primaryButtonLabel,
+  secondaryButtonLabel = '💬 Send Feedback or Ideas',
+  dismissLabel = 'Not Now',
   onRateApp,
   onSendFeedback,
   onDismiss,
@@ -39,13 +51,12 @@ export function ReviewPromptModal({
             },
           ]}
         >
-          <Text style={styles.emoji}>♠️</Text>
+          <Text style={styles.emoji}>{emoji}</Text>
           <Text style={[styles.title, { color: theme.textPrimary }]}>
-            Enjoying GB Solitaire?
+            {title ?? `Enjoying ${appName}?`}
           </Text>
           <Text style={[styles.subtitle, { color: theme.textSecondary }]}>
-            You&apos;ve won {gamesWon} deals! A quick rating helps other players
-            discover GB Solitaire — or tell Matt what to build next.
+            {subtitle}
           </Text>
 
           <Pressable
@@ -56,7 +67,7 @@ export function ReviewPromptModal({
             ]}
           >
             <Text style={[styles.primaryText, { color: theme.accentText }]}>
-              ★ Love It — Rate GB Solitaire
+              {primaryButtonLabel ?? `★ Love It — Rate ${appName}`}
             </Text>
           </Pressable>
 
@@ -72,13 +83,13 @@ export function ReviewPromptModal({
             ]}
           >
             <Text style={[styles.secondaryText, { color: theme.textPrimary }]}>
-              💬 Send Feedback or Ideas
+              {secondaryButtonLabel}
             </Text>
           </Pressable>
 
           <Pressable onPress={onDismiss} style={styles.dismissBtn}>
             <Text style={[styles.dismissText, { color: theme.textMuted }]}>
-              Not Now
+              {dismissLabel}
             </Text>
           </Pressable>
         </View>

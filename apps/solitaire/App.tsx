@@ -24,6 +24,7 @@ import {
   randomSeed,
   rerollPlayerHandle,
   resolveTheme,
+  ReviewPromptModal,
   sendGamerBoyActiveUserPings,
   sendGamerBoyTelemetry,
   setOwnerDevice,
@@ -62,7 +63,6 @@ import {
   saveStats,
   UserSettings,
 } from './src/storage/persistence';
-import { ReviewPromptModal } from './src/components/ReviewPromptModal';
 import {
   configureDailyReminderHandler,
   hasDailyReminderPermission,
@@ -947,7 +947,9 @@ export default function App() {
       <ReviewPromptModal
         visible={reviewPromptVisible}
         theme={theme}
-        gamesWon={stats.gamesWon}
+        appName="GB Solitaire"
+        emoji="♠️"
+        subtitle={`You've won ${stats.gamesWon} deals! A quick rating helps other players discover GB Solitaire — or tell Matt what to build next.`}
         onRateApp={() => {
           trackReviewPrompt('gb-solitaire', 'tapped_rate');
           markReviewPromptHandled();

@@ -9,6 +9,9 @@
     "./prng": "./src/prng.ts",
     "./themes": "./src/themes.ts",
     "./haptics": "./src/haptics.ts",
-    "./storage": "./src/storage.ts"
+    "./storage": "./src/storage.ts",
+    "./soundEngine": "./src/soundEngine.ts",
+    "./storeReview": "./src/storeReview.ts",
+    "./dailyReminder": "./src/dailyReminder.ts"
   }
 }

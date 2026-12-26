@@ -150,6 +150,7 @@ export interface LeaderboardResponse {
 }
 
 export interface SubmitScorePayload {
+  submissionId?: string;
   game: string;
   playerId: string;
   handle: string;
@@ -165,6 +166,7 @@ export interface SubmitScorePayload {
 
 export interface SubmitScoreResult {
   ok: boolean;
+  duplicate?: boolean;
   dayKey?: string;
   weekKey?: string;
   dailyRank?: number | null;
@@ -173,6 +175,13 @@ export interface SubmitScoreResult {
   weeklyTotal?: number;
   badges?: ChampionBadgeId[];
   error?: string;
+}
+
+function generateSubmissionId(): string {
+  const ts = Date.now().toString(36);
+  const randA = Math.random().toString(36).slice(2, 10);
+  const randB = Math.random().toString(36).slice(2, 8);
+  return `sub_${ts}_${randA}${randB}`.slice(0, 40);
 }
 
 export async function loadCachedLeaderboard(params: {
@@ -384,9 +393,12 @@ export async function flushPendingLeaderboardScores(options?: {
           processedIds.add(entryKey);
           continue;
         }
+        const payloadWithId: SubmitScorePayload = entry.payload.submissionId
+          ? entry.payload
+          : { ...entry.payload, submissionId: `sub_q_${entryKey}`.slice(0, 48) };
         const payload = latestHandle
-          ? { ...entry.payload, handle: latestHandle }
-          : entry.payload;
+          ? { ...payloadWithId, handle: latestHandle }
+          : payloadWithId;
         const outcome = await postScoreSubmission(payload, baseUrl);
         if (outcome.kind === 'ok') {
           flushed += 1;
@@ -428,18 +440,22 @@ export async function submitLeaderboardScore(
   if (shouldSkipLeaderboardWrite()) return null;
   if (await isOwnerDevice()) return null;
 
-  const outcome = await postScoreSubmission(payload, baseUrl);
+  const payloadWithId: SubmitScorePayload = payload.submissionId
+    ? payload
+    : { ...payload, submissionId: generateSubmissionId() };
+
+  const outcome = await postScoreSubmission(payloadWithId, baseUrl);
   if (outcome.kind === 'ok') {
     // Also drain any earlier offline wins now that connectivity is confirmed
     void flushPendingLeaderboardScores({
       baseUrl,
-      latestHandle: payload.handle,
+      latestHandle: payloadWithId.handle,
     });
     return outcome.data;
   }
 
   if (outcome.kind === 'retryable_error') {
-    await enqueuePendingScore(payload);
+    await enqueuePendingScore(payloadWithId);
   }
   return null;
 }
