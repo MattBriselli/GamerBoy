@@ -308,7 +308,7 @@ export function undoMove(state: GameState): GameState {
  * Priority:
  *  1. Foundation (if single card from waste or tableau)
  *  2. Non-empty Tableau column
- *  3. Empty Tableau column (for Kings, skipping no-op King already at base index 0)
+ *  3. Empty Tableau column (for Kings — including base Kings, cycling to the next open column)
  */
 export function findSmartMoveForLocation(
   state: GameSnapshot,
@@ -333,15 +333,19 @@ export function findSmartMoveForLocation(
     }
   }
 
-  // 3. Try empty Tableau column for Kings (skip if King is already sitting at base index 0)
-  const isBaseKing =
-    from.zone === 'tableau' && (from.cardIndex ?? state.tableau[from.index!].length - 1) === 0;
-  if (!isBaseKing) {
-    for (let col = 0; col < 7; col++) {
-      if (from.zone === 'tableau' && from.index === col) continue;
-      if (state.tableau[col].length === 0 && canMoveToTableau(moving[0], state.tableau[col])) {
-        return { zone: 'tableau', index: col };
-      }
+  // 3. Try empty Tableau column (for Kings). When tapping a King already at the base of
+  // a column (not blocking a hidden card), cycle forward from its current column so repeated
+  // taps can reach every open column instead of ping-ponging between the first two.
+  const isBaseTableauCard =
+    from.zone === 'tableau' &&
+    from.index !== undefined &&
+    (from.cardIndex ?? state.tableau[from.index].length - 1) === 0;
+  const startCol = isBaseTableauCard ? (from.index! + 1) % 7 : 0;
+  for (let offset = 0; offset < 7; offset++) {
+    const col = (startCol + offset) % 7;
+    if (from.zone === 'tableau' && from.index === col) continue;
+    if (state.tableau[col].length === 0 && canMoveToTableau(moving[0], state.tableau[col])) {
+      return { zone: 'tableau', index: col };
     }
   }
 

@@ -617,6 +617,76 @@ runTest('Safe Auto-Foundation stacks Aces, 2s, +2 from min, and blocks overstack
   );
 });
 
+runTest('Smart-Tap moves a base King (and its stack) to another open column and cycles across open columns', () => {
+  const mk = (suit: Card['suit'], rank: Card['rank'], faceUp = true): Card => ({
+    id: `${suit}-${rank}`,
+    suit,
+    rank,
+    color: suit === 'hearts' || suit === 'diamonds' ? 'red' : 'black',
+    faceUp,
+  });
+
+  // Base King+Queen stack in col 2, open columns at 0, 4, and 6
+  const base: GameState = {
+    ...dealKlondike({ seed: 12, drawMode: 1, dealType: 'standard' }),
+    stock: [],
+    waste: [],
+    foundations: [[], [], [], []],
+    tableau: [
+      [],
+      [mk('clubs', 7)],
+      [mk('spades', 13), mk('hearts', 12)],
+      [mk('diamonds', 9)],
+      [],
+      [mk('clubs', 5)],
+      [],
+    ],
+  };
+
+  // First tap at col 2 moves the whole K+Q stack to the next open column to the right (col 4)
+  const dest1 = findSmartMoveForLocation(base, { zone: 'tableau', index: 2, cardIndex: 0 });
+  expect(dest1?.zone === 'tableau' && dest1.index === 4, 'base King stack moves from col 2 to col 4');
+  const after1 = executeMove(base, { zone: 'tableau', index: 2, cardIndex: 0 }, dest1!)!;
+  expect(after1.tableau[2].length === 0 && after1.tableau[4].length === 2, 'full K+Q stack moved to col 4');
+
+  // Second tap cycles forward to col 6
+  const dest2 = findSmartMoveForLocation(after1, { zone: 'tableau', index: 4, cardIndex: 0 });
+  expect(dest2?.zone === 'tableau' && dest2.index === 6, 'base King stack cycles from col 4 to col 6');
+  const after2 = executeMove(after1, { zone: 'tableau', index: 4, cardIndex: 0 }, dest2!)!;
+
+  // Third tap wraps around to col 0
+  const dest3 = findSmartMoveForLocation(after2, { zone: 'tableau', index: 6, cardIndex: 0 });
+  expect(dest3?.zone === 'tableau' && dest3.index === 0, 'base King stack wraps from col 6 to col 0');
+
+  // Returns null when no other open column exists
+  const fullBoard: GameState = {
+    ...base,
+    tableau: [
+      [mk('clubs', 2)],
+      [mk('clubs', 7)],
+      [mk('spades', 13), mk('hearts', 12)],
+      [mk('diamonds', 9)],
+      [mk('hearts', 4)],
+      [mk('clubs', 5)],
+      [mk('diamonds', 6)],
+    ],
+  };
+  expect(
+    findSmartMoveForLocation(fullBoard, { zone: 'tableau', index: 2, cardIndex: 0 }) === null,
+    'base King returns null when no other empty column exists'
+  );
+
+  // Lone base King still prefers Foundation over an empty column if Queen of same suit is on Foundation
+  const spadesToQueen = Array.from({ length: 12 }, (_, i) => mk('spades', (i + 1) as Card['rank']));
+  const foundationReady: GameState = {
+    ...base,
+    foundations: [spadesToQueen, [], [], []],
+    tableau: [[], [mk('clubs', 7)], [mk('spades', 13)], [mk('diamonds', 9)], [], [mk('clubs', 5)], []],
+  };
+  const fDest = findSmartMoveForLocation(foundationReady, { zone: 'tableau', index: 2, cardIndex: 0 });
+  expect(fDest?.zone === 'foundation' && fDest.index === 0, 'lone base King still prefers Foundation when legal');
+});
+
 // Execute all tests
 let passed = 0;
 for (const s of suites) {
