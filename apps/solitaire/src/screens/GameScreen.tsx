@@ -122,7 +122,7 @@ export function GameScreen({
   const [dismissedStuckKey, setDismissedStuckKey] = useState<string | null>(null);
   const [liveSeconds, setLiveSeconds] = useState(game.elapsedSeconds);
   const [isAppActive, setIsAppActive] = useState(AppState.currentState === 'active');
-  const [isBoardTouchActive, setIsBoardTouchActive] = useState(false);
+  const [touchResumeTick, setTouchResumeTick] = useState(0);
 
   const wonReportedSeedRef = useRef<string | null>(null);
   const latestGameRef = useRef(game);
@@ -131,9 +131,12 @@ export function GameScreen({
   const autoCompleteStallRef = useRef(0);
   const autoCompleteStepRef = useRef(0);
   const autoCompleteTrackedSeedRef = useRef<number | null>(null);
+  const isBoardTouchActiveRef = useRef(false);
+  const autoStackDeferredByTouchRef = useRef(false);
   const suppressAutoStackRef = useRef(false);
   const attachAutoStackToLastUndoRef = useRef(false);
   const autoStackChainingRef = useRef(false);
+  const prevAutoFoundationSettingRef = useRef(autoFoundationEnabled);
   const prevStuckRef = useRef(false);
   const elevatedExpiryRef = useRef<Map<string, number>>(new Map());
   const elevatedPruneTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -141,6 +144,42 @@ export function GameScreen({
   useEffect(() => {
     latestGameRef.current = game;
   }, [game]);
+
+  const commitGameState = useCallback(
+    (next: GameState) => {
+      latestGameRef.current = next;
+      onUpdateGame(() => next);
+    },
+    [onUpdateGame]
+  );
+
+  // Synchronous touch guard — avoids re-rendering GameScreen on every tap and only nudges
+  // the auto-stack effect on touch-end when an auto-stack was actually deferred during touch.
+  const handleBoardTouchActiveChange = useCallback((active: boolean) => {
+    isBoardTouchActiveRef.current = active;
+    if (!active && autoStackDeferredByTouchRef.current) {
+      autoStackDeferredByTouchRef.current = false;
+      setTouchResumeTick((t) => t + 1);
+    }
+  }, []);
+
+  // Reset auto-stack suppression/attachment cleanly when the user toggles the setting
+  useEffect(() => {
+    if (prevAutoFoundationSettingRef.current !== autoFoundationEnabled) {
+      prevAutoFoundationSettingRef.current = autoFoundationEnabled;
+      suppressAutoStackRef.current = false;
+      attachAutoStackToLastUndoRef.current = false;
+      autoStackChainingRef.current = false;
+    }
+  }, [autoFoundationEnabled]);
+
+  // Defensively clear touch guard whenever gameplay pauses, backgrounds, or finishes
+  useEffect(() => {
+    if (isPaused || userPaused || dealMenuVisible || game.isWon || !isAppActive) {
+      isBoardTouchActiveRef.current = false;
+      autoStackDeferredByTouchRef.current = false;
+    }
+  }, [isPaused, userPaused, dealMenuVisible, game.isWon, isAppActive]);
 
   useEffect(() => {
     liveSecondsRef.current = liveSeconds;
@@ -370,10 +409,10 @@ export function GameScreen({
       }
       autoCompleteStepRef.current += 1;
       triggerLightHaptic(hapticsEnabled);
-      onUpdateGame(() => ({
+      commitGameState({
         ...next,
         elapsedSeconds: liveSecondsRef.current,
-      }));
+      });
     }, Math.max(54, 78 - autoCompleteStepRef.current * 2));
     return () => clearTimeout(stepTimer);
   }, [
@@ -386,7 +425,7 @@ export function GameScreen({
     hapticsEnabled,
     soundEnabled,
     elevateCards,
-    onUpdateGame,
+    commitGameState,
   ]);
 
   const autoCompleteReady = useMemo(
@@ -401,7 +440,6 @@ export function GameScreen({
     if (
       !autoFoundationEnabled ||
       suppressAutoStackRef.current ||
-      isBoardTouchActive ||
       isAutoCompleting ||
       autoCompleteReady ||
       game.isWon ||
@@ -421,8 +459,19 @@ export function GameScreen({
       return;
     }
 
+    if (isBoardTouchActiveRef.current) {
+      autoStackDeferredByTouchRef.current = true;
+      autoStackChainingRef.current = false;
+      return;
+    }
+
     const delayMs = autoStackChainingRef.current ? 105 : 160;
     const timer = setTimeout(() => {
+      if (isBoardTouchActiveRef.current) {
+        autoStackDeferredByTouchRef.current = true;
+        autoStackChainingRef.current = false;
+        return;
+      }
       const cur = latestGameRef.current;
       if (
         cur.isWon ||
@@ -449,20 +498,21 @@ export function GameScreen({
       attachAutoStackToLastUndoRef.current = true;
       autoStackChainingRef.current = true;
 
+      setActiveHint(null);
       elevateCards([nextMove.card.id], 280);
       triggerLightHaptic(hapticsEnabled);
       playCardSound('foundation', soundEnabled);
-      onUpdateGame(() => ({
+      commitGameState({
         ...next,
         history,
         elapsedSeconds: liveSecondsRef.current,
-      }));
+      });
     }, delayMs);
 
     return () => clearTimeout(timer);
   }, [
     autoFoundationEnabled,
-    isBoardTouchActive,
+    touchResumeTick,
     isAutoCompleting,
     autoCompleteReady,
     game,
@@ -473,7 +523,7 @@ export function GameScreen({
     hapticsEnabled,
     soundEnabled,
     elevateCards,
-    onUpdateGame,
+    commitGameState,
   ]);
 
   // Automatically sweep remaining cards to Foundations as soon as all tableau cards are flipped
@@ -532,6 +582,8 @@ export function GameScreen({
   const triggerFreshDeal = (dealFactory: () => GameState) => {
     wonReportedSeedRef.current = null;
     autoCompleteTrackedSeedRef.current = null;
+    isBoardTouchActiveRef.current = false;
+    autoStackDeferredByTouchRef.current = false;
     suppressAutoStackRef.current = false;
     attachAutoStackToLastUndoRef.current = false;
     autoStackChainingRef.current = false;
@@ -545,6 +597,7 @@ export function GameScreen({
     clearElevatedCards();
     playCardSound('deal', soundEnabled);
     const fresh = dealFactory();
+    latestGameRef.current = fresh;
     liveSecondsRef.current = fresh.elapsedSeconds;
     setLiveSeconds(fresh.elapsedSeconds);
   };
@@ -577,12 +630,12 @@ export function GameScreen({
       elevateCards(movedIds, 280);
       triggerLightHaptic(hapticsEnabled);
       playCardSound(cur.stock.length > 0 ? 'slide' : 'flip', soundEnabled);
-      onUpdateGame(() => ({
+      commitGameState({
         ...next,
         elapsedSeconds: liveSecondsRef.current,
-      }));
+      });
     }
-  }, [elevateCards, hapticsEnabled, soundEnabled, onUpdateGame]);
+  }, [elevateCards, hapticsEnabled, soundEnabled, commitGameState]);
 
   const handleSmartTap = useCallback(
     (from: PileLocation) => {
@@ -624,13 +677,13 @@ export function GameScreen({
           triggerLightHaptic(hapticsEnabled);
           playCardSound(flippedFaceDown ? 'flip' : 'slide', soundEnabled);
         }
-        onUpdateGame(() => ({
+        commitGameState({
           ...next,
           elapsedSeconds: liveSecondsRef.current,
-        }));
+        });
       }
     },
-    [elevateCards, hapticsEnabled, soundEnabled, onUpdateGame]
+    [elevateCards, hapticsEnabled, soundEnabled, commitGameState]
   );
 
   const handleDropMove = useCallback(
@@ -662,34 +715,35 @@ export function GameScreen({
           triggerLightHaptic(hapticsEnabled);
           playCardSound(flippedFaceDown ? 'flip' : 'slide', soundEnabled);
         }
-        onUpdateGame(() => ({
+        commitGameState({
           ...next,
           elapsedSeconds: liveSecondsRef.current,
-        }));
+        });
       } else {
         triggerWarningHaptic(hapticsEnabled);
         playCardSound('invalid', soundEnabled);
       }
     },
-    [elevateCards, hapticsEnabled, soundEnabled, onUpdateGame]
+    [elevateCards, hapticsEnabled, soundEnabled, commitGameState]
   );
 
   const handleUndo = () => {
-    if (isAutoCompleting || game.history.length === 0) return;
+    const cur = latestGameRef.current;
+    if (cur.isWon || isAutoCompletingRef.current || cur.history.length === 0) return;
     suppressAutoStackRef.current = true;
     attachAutoStackToLastUndoRef.current = false;
     autoStackChainingRef.current = false;
     setActiveHint(null);
-    const next = undoMove(game);
+    const next = undoMove(cur);
 
     // Elevate cards whose zone/column changed during undo so they fly cleanly above piles
     const prevZoneOf = new Map<string, string>();
-    game.stock.forEach((c) => prevZoneOf.set(c.id, 's'));
-    game.waste.forEach((c) => prevZoneOf.set(c.id, 'w'));
-    game.foundations.forEach((p, i) => p.forEach((c) => prevZoneOf.set(c.id, `f${i}`)));
-    game.tableau.forEach((p, i) => p.forEach((c) => prevZoneOf.set(c.id, `t${i}`)));
+    cur.stock.forEach((c) => prevZoneOf.set(c.id, 's'));
+    cur.waste.forEach((c) => prevZoneOf.set(c.id, 'w'));
+    cur.foundations.forEach((p, i) => p.forEach((c) => prevZoneOf.set(c.id, `f${i}`)));
+    cur.tableau.forEach((p, i) => p.forEach((c) => prevZoneOf.set(c.id, `t${i}`)));
 
-    const visibleSlice = Math.max(2, game.drawMode);
+    const visibleSlice = Math.max(2, cur.drawMode);
     const movedBack: string[] = [];
     next.stock.slice(-visibleSlice).forEach((c) => {
       if (prevZoneOf.get(c.id) !== 's') movedBack.push(c.id);
@@ -712,10 +766,10 @@ export function GameScreen({
     trackFeatureEvent('gb-solitaire', 'undo');
     triggerLightHaptic(hapticsEnabled);
     playCardSound('flip', soundEnabled);
-    onUpdateGame(() => ({
+    commitGameState({
       ...next,
       elapsedSeconds: liveSecondsRef.current,
-    }));
+    });
   };
 
   const handleHint = () => {
@@ -818,7 +872,7 @@ export function GameScreen({
             elevatedIds={elevatedIds}
             shakeEvent={shakeEvent}
             onElevateIds={handleElevateIds}
-            onTouchActiveChange={setIsBoardTouchActive}
+            onTouchActiveChange={handleBoardTouchActiveChange}
             onStockPress={handleStockPress}
             onSmartTap={handleSmartTap}
             onDropMove={handleDropMove}

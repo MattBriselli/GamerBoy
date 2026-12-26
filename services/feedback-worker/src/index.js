@@ -29,6 +29,7 @@ const VALID_SETTING_KEYS = new Set([
   'daily_reminder',
   'haptics',
   'sound',
+  'auto_stack',
   'theme',
   'card_back',
   'card_face',

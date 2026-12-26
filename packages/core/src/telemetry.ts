@@ -33,6 +33,7 @@ export type TelemetrySettingKey =
   | 'daily_reminder'
   | 'haptics'
   | 'sound'
+  | 'auto_stack'
   | 'theme'
   | 'card_back'
   | 'card_face'

@@ -466,6 +466,9 @@ export default function App() {
         releaseCardSounds();
       }
     }
+    if (partial.autoFoundationEnabled !== undefined && partial.autoFoundationEnabled !== prev.autoFoundationEnabled) {
+      settingEvents.push({ type: 'setting', app: 'gb-solitaire', key: 'auto_stack', value: partial.autoFoundationEnabled ? 'on' : 'off' });
+    }
     if (partial.themeId !== undefined && partial.themeId !== prev.themeId) {
       settingEvents.push({ type: 'setting', app: 'gb-solitaire', key: 'theme', value: partial.themeId });
     }

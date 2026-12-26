@@ -800,7 +800,10 @@ export interface SafeAutoFoundationMove {
 }
 
 /**
- * Finds the next mathematically safe Foundation move from exposed Tableau tops or Waste.
+ * Finds the next mathematically safe Foundation move from exposed Tableau tops (all modes)
+ * or Waste (Draw 1, or Draw 3 only when Waste holds the sole remaining stock/waste card).
+ * In Draw 3 with multiple stock/waste cards, auto-removing from Waste shifts mod-3 parity
+ * and can deadlock winnable deals, so Waste is intentionally left under player control.
  * Picks lowest rank first (preferring Tableau over Waste on ties to reveal hidden cards).
  */
 export function findSafeAutoFoundationMove(
@@ -815,23 +818,26 @@ export function findSafeAutoFoundationMove(
     if (pile.length === 0) continue;
     const card = pile[pile.length - 1];
     if (!card.faceUp) continue;
-    if (!isSafeAutoFoundation(card, state.foundations)) continue;
     const fIdx = findPreferredFoundationIndex(card, state.foundations);
-    if (fIdx !== null) {
-      candidates.push({
-        from: { zone: 'tableau', index: col, cardIndex: pile.length - 1 },
-        to: { zone: 'foundation', index: fIdx },
-        card,
-        priority: 0,
-      });
-    }
+    if (fIdx === null) continue;
+    if (!isSafeAutoFoundation(card, state.foundations)) continue;
+    candidates.push({
+      from: { zone: 'tableau', index: col, cardIndex: pile.length - 1 },
+      to: { zone: 'foundation', index: fIdx },
+      card,
+      priority: 0,
+    });
   }
 
-  if (state.waste.length > 0) {
+  const allowWasteAutoStack =
+    state.drawMode === 1 ||
+    (state.stock.length === 0 && state.waste.length === 1);
+
+  if (allowWasteAutoStack && state.waste.length > 0) {
     const card = state.waste[state.waste.length - 1];
-    if (isSafeAutoFoundation(card, state.foundations)) {
+    if (card.faceUp) {
       const fIdx = findPreferredFoundationIndex(card, state.foundations);
-      if (fIdx !== null) {
+      if (fIdx !== null && isSafeAutoFoundation(card, state.foundations)) {
         candidates.push({
           from: { zone: 'waste' },
           to: { zone: 'foundation', index: fIdx },

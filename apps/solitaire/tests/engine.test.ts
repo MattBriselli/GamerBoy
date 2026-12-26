@@ -581,6 +581,40 @@ runTest('Safe Auto-Foundation stacks Aces, 2s, +2 from min, and blocks overstack
     firstPick !== null && firstPick.card.id === 'hearts-1' && firstPick.from.zone === 'tableau',
     'prefers lowest rank (Ace) and Tableau over Waste on tie'
   );
+
+  // 6. Draw-3 Waste parity guard: NEVER auto-stack Waste in Draw 3 when stock/waste has > 1 card
+  const draw3WasteBoard: GameState = {
+    ...board,
+    drawMode: 3,
+    stock: [mk('diamonds', 9, false), mk('clubs', 8, false), mk('hearts', 5, false)],
+    waste: [mk('spades', 8, true), mk('clubs', 1, true)],
+    tableau: [[], [], [], [], [], [], []],
+  };
+  expect(
+    findSafeAutoFoundationMove(draw3WasteBoard) === null,
+    'skips Waste auto-stack in Draw 3 to preserve mod-3 stock parity'
+  );
+
+  // Draw-3 Tableau cards STILL auto-stack safely, and sole remaining Waste card (empty stock) is safe too
+  const draw3TableauBoard: GameState = {
+    ...draw3WasteBoard,
+    tableau: [[mk('hearts', 1)], [], [], [], [], [], []],
+  };
+  const d3TabPick = findSafeAutoFoundationMove(draw3TableauBoard);
+  expect(
+    d3TabPick !== null && d3TabPick.card.id === 'hearts-1' && d3TabPick.from.zone === 'tableau',
+    'Draw 3 still auto-stacks safe Tableau cards'
+  );
+  const draw3LastWasteBoard: GameState = {
+    ...draw3WasteBoard,
+    stock: [],
+    waste: [mk('clubs', 1, true)],
+  };
+  const d3LastWastePick = findSafeAutoFoundationMove(draw3LastWasteBoard);
+  expect(
+    d3LastWastePick !== null && d3LastWastePick.card.id === 'clubs-1' && d3LastWastePick.from.zone === 'waste',
+    'Draw 3 auto-stacks Waste when it is the sole remaining stock/waste card'
+  );
 });
 
 // Execute all tests

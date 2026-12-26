@@ -290,6 +290,12 @@ export const GameBoard = memo(function GameBoard({
   const prevLayoutKeyRef = useRef<string | null>(null);
   const prevDealKeyRef = useRef<string | null>(null);
 
+  useEffect(() => {
+    return () => {
+      latestRef.current.onTouchActiveChange?.(false);
+    };
+  }, []);
+
   // Subtle horizontal wiggle when a player taps a locked card or stack with no legal move
   useEffect(() => {
     if (!shakeEvent || shakeEvent.cardIds.length === 0) return;
@@ -334,9 +340,15 @@ export const GameBoard = memo(function GameBoard({
 
     let staggerIdx = 0;
 
-    const activeGestureIds = new Set(
-      gestureRef.current?.basePositions.map((p) => p.id) ?? []
-    );
+    const activeGesture = gestureRef.current;
+    const activeDragIds =
+      activeGesture?.dragging && activeGesture.hit?.type === 'card'
+        ? new Set(activeGesture.basePositions.map((p) => p.id))
+        : null;
+    const activeDragZone =
+      activeGesture?.dragging && activeGesture.hit?.type === 'card'
+        ? activeGesture.hit.from.zone
+        : null;
 
     for (const baseCard of ORDERED_CARDS) {
       const id = baseCard.id;
@@ -345,8 +357,13 @@ export const GameBoard = memo(function GameBoard({
       const card = cardsById[id];
       if (!ctrl || !pose || !card) continue;
 
-      // Never yank cards currently held by the user's finger on height/banner resize
-      if (activeGestureIds.has(id) && ctrl.initialized) {
+      // Never yank cards currently dragged by the user's finger on height/banner resize
+      // (but always animate if the card's logical zone changed underneath the gesture)
+      if (
+        activeDragIds?.has(id) &&
+        ctrl.initialized &&
+        pose.zone === activeDragZone
+      ) {
         continue;
       }
 
@@ -583,18 +600,30 @@ export const GameBoard = memo(function GameBoard({
         const {
           game: curGame,
           metrics: m,
+          poses: curPoses,
           onElevateIds: elevate,
           onStockPress: triggerStock,
           onSmartTap: triggerTap,
           onDropMove: triggerDrop,
         } = latestRef.current;
 
+        const isHitStillAtOrigin = (
+          hit: Extract<NonNullable<HitResult>, { type: 'card' }>
+        ) => {
+          const liveMoving = getMovingCards(curGame, hit.from);
+          return Boolean(
+            liveMoving &&
+              liveMoving.length > 0 &&
+              liveMoving[0].id === hit.cards[0]?.id
+          );
+        };
+
         // Tap (never crossed drag threshold)
         if (!active.dragging) {
           setDraggingIds([]);
           if (active.hit.type === 'stock') {
             triggerStock();
-          } else {
+          } else if (isHitStillAtOrigin(active.hit)) {
             triggerTap(active.hit.from);
           }
           return;
@@ -603,14 +632,17 @@ export const GameBoard = memo(function GameBoard({
         setDraggingIds([]);
         if (active.hit.type !== 'card') return;
 
+        const stillAtOrigin = isHitStillAtOrigin(active.hit);
         const lead = active.basePositions[0];
-        const target = computeDropTarget(
-          curGame,
-          m,
-          active.hit.from,
-          lead.x + g.dx + m.cardWidth / 2,
-          lead.y + g.dy + m.cardHeight / 2
-        );
+        const target = stillAtOrigin
+          ? computeDropTarget(
+              curGame,
+              m,
+              active.hit.from,
+              lead.x + g.dx + m.cardWidth / 2,
+              lead.y + g.dy + m.cardHeight / 2
+            )
+          : null;
 
         const movedIds = active.basePositions.map((b) => b.id);
         elevate(movedIds);
@@ -618,21 +650,24 @@ export const GameBoard = memo(function GameBoard({
         if (target) {
           triggerDrop(active.hit.from, target);
         } else {
-          // Smooth spring snap-back to original slot
+          // Smooth spring snap-back to each card's live resting pose
           for (const b of active.basePositions) {
             const ctrl = animControllers[b.id];
             if (!ctrl) continue;
-            ctrl.currentX = b.x;
-            ctrl.currentY = b.y;
+            const livePose = curPoses.get(b.id);
+            const destX = livePose?.x ?? b.x;
+            const destY = livePose?.y ?? b.y;
+            ctrl.currentX = destX;
+            ctrl.currentY = destY;
             Animated.parallel([
               Animated.timing(ctrl.x, {
-                toValue: b.x,
+                toValue: destX,
                 duration: 175,
                 easing: Easing.out(Easing.cubic),
                 useNativeDriver: USE_NATIVE_DRIVER,
               }),
               Animated.timing(ctrl.y, {
-                toValue: b.y,
+                toValue: destY,
                 duration: 175,
                 easing: Easing.out(Easing.cubic),
                 useNativeDriver: USE_NATIVE_DRIVER,
@@ -655,17 +690,21 @@ export const GameBoard = memo(function GameBoard({
         setDraggingIds([]);
 
         if (active?.dragging) {
+          const curPoses = latestRef.current.poses;
           for (const b of active.basePositions) {
             const ctrl = animControllers[b.id];
             if (!ctrl) continue;
+            const livePose = curPoses.get(b.id);
+            const destX = livePose?.x ?? b.x;
+            const destY = livePose?.y ?? b.y;
             ctrl.x.stopAnimation();
             ctrl.y.stopAnimation();
             ctrl.scale.stopAnimation();
             ctrl.shakeX.stopAnimation();
-            ctrl.currentX = b.x;
-            ctrl.currentY = b.y;
-            ctrl.x.setValue(b.x);
-            ctrl.y.setValue(b.y);
+            ctrl.currentX = destX;
+            ctrl.currentY = destY;
+            ctrl.x.setValue(destX);
+            ctrl.y.setValue(destY);
             ctrl.scale.setValue(1);
             ctrl.shakeX.setValue(0);
           }
