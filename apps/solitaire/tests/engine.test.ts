@@ -15,8 +15,10 @@ import {
   drawOrRecycleStock,
   executeMove,
   findHint,
+  findSafeAutoFoundationMove,
   findSmartMoveForLocation,
   hasConstructiveMoves,
+  isSafeAutoFoundation,
   rescueShuffleStock,
   stepAutoComplete,
   undoMove,
@@ -481,6 +483,104 @@ runTest('Daily Challenge streaks, monthly medals, and next missed daily date com
     '2026-12-25'
   );
   expect(nextMissed === '2026-12-23', `next missed daily is 2026-12-23 (got ${nextMissed})`);
+});
+
+runTest('Safe Auto-Foundation stacks Aces, 2s, +2 from min, and blocks overstacking', () => {
+  const mk = (suit: Card['suit'], rank: Card['rank'], faceUp = true): Card => ({
+    id: `${suit}-${rank}`,
+    suit,
+    rank,
+    color: suit === 'hearts' || suit === 'diamonds' ? 'red' : 'black',
+    faceUp,
+  });
+  const pileUpTo = (suit: Card['suit'], maxRank: number): Card[] =>
+    Array.from({ length: maxRank }, (_, i) => mk(suit, (i + 1) as Card['rank']));
+
+  // 1. Aces and 2s are ALWAYS safe when legally playable (even if all other foundations are empty)
+  expect(
+    isSafeAutoFoundation(mk('spades', 1), [[], [], [], []]),
+    'Ace is always safe'
+  );
+  expect(
+    isSafeAutoFoundation(mk('hearts', 2), [[], pileUpTo('hearts', 1), [], []]),
+    '2 is always safe when its Ace is on foundation'
+  );
+  expect(
+    !isSafeAutoFoundation(mk('hearts', 2), [[], [], [], []]),
+    '2 is rejected if its Ace is not on foundation yet'
+  );
+
+  // 2. +1 from opposite-color min is always safe even if same-color partner lags at 0
+  const oppReady = [pileUpTo('spades', 5), pileUpTo('hearts', 5), pileUpTo('clubs', 5), []];
+  expect(
+    isSafeAutoFoundation(mk('hearts', 6), oppReady),
+    '6♥ is safe when both black 5s are on foundations (oppMin + 1)'
+  );
+
+  // 3. +2 from min index is safe when partner >= rank - 3 (including rank <= allMin + 2)
+  const allMin3 = [
+    pileUpTo('spades', 3),
+    pileUpTo('hearts', 4),
+    pileUpTo('clubs', 3),
+    pileUpTo('diamonds', 3),
+  ];
+  expect(
+    isSafeAutoFoundation(mk('hearts', 5), allMin3),
+    '5♥ is safe at allMin(3) + 2'
+  );
+  expect(
+    !isSafeAutoFoundation(mk('hearts', 6), [
+      pileUpTo('spades', 3),
+      pileUpTo('hearts', 5),
+      pileUpTo('clubs', 3),
+      pileUpTo('diamonds', 4),
+    ]),
+    '6♥ is NOT safe at oppMin(3) + 3 (prevents overstacking)'
+  );
+
+  // 4. Exact sharp boundary: oppMin = rank - 2 with partner = rank - 3 is safe, partner = rank - 4 is NOT
+  const sharpSafe = [
+    pileUpTo('spades', 3),
+    pileUpTo('hearts', 4),
+    pileUpTo('clubs', 3),
+    pileUpTo('diamonds', 2),
+  ];
+  expect(
+    isSafeAutoFoundation(mk('hearts', 5), sharpSafe),
+    '5♥ is safe when oppMin=3 and partner ♦=2 (♦3 can go straight home)'
+  );
+  const overstackTrap = [
+    pileUpTo('spades', 3),
+    pileUpTo('hearts', 4),
+    pileUpTo('clubs', 3),
+    pileUpTo('diamonds', 1),
+  ];
+  expect(
+    !isSafeAutoFoundation(mk('hearts', 5), overstackTrap),
+    '5♥ is NOT safe when oppMin=3 and partner ♦=1 ([♦2 hidden, ♠4, ♦3] could need 5♥)'
+  );
+
+  // 5. findSafeAutoFoundationMove picks lowest rank first and prefers Tableau over Waste on ties
+  const board: GameState = {
+    ...dealKlondike({ seed: 1, drawMode: 1, dealType: 'standard' }),
+    stock: [],
+    waste: [mk('clubs', 1)],
+    foundations: [pileUpTo('spades', 1), [], [], []],
+    tableau: [
+      [mk('spades', 2)],
+      [mk('hearts', 1)],
+      [],
+      [],
+      [],
+      [],
+      [],
+    ],
+  };
+  const firstPick = findSafeAutoFoundationMove(board);
+  expect(
+    firstPick !== null && firstPick.card.id === 'hearts-1' && firstPick.from.zone === 'tableau',
+    'prefers lowest rank (Ace) and Tableau over Waste on tie'
+  );
 });
 
 // Execute all tests

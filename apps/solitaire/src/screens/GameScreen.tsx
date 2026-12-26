@@ -37,6 +37,7 @@ import {
   drawOrRecycleStock,
   executeMove,
   findHint,
+  findSafeAutoFoundationMove,
   findSmartMoveForLocation,
   getMovingCards,
   hasConstructiveMoves,
@@ -54,6 +55,7 @@ export interface GameScreenProps {
   theme: AppTheme;
   hapticsEnabled: boolean;
   soundEnabled?: boolean;
+  autoFoundationEnabled?: boolean;
   victoryCascadeEnabled?: boolean;
   showTimerAndScore?: boolean;
   leftHanded?: boolean;
@@ -85,6 +87,7 @@ export function GameScreen({
   theme,
   hapticsEnabled,
   soundEnabled = true,
+  autoFoundationEnabled = true,
   victoryCascadeEnabled = true,
   showTimerAndScore = true,
   leftHanded = false,
@@ -119,6 +122,7 @@ export function GameScreen({
   const [dismissedStuckKey, setDismissedStuckKey] = useState<string | null>(null);
   const [liveSeconds, setLiveSeconds] = useState(game.elapsedSeconds);
   const [isAppActive, setIsAppActive] = useState(AppState.currentState === 'active');
+  const [isBoardTouchActive, setIsBoardTouchActive] = useState(false);
 
   const wonReportedSeedRef = useRef<string | null>(null);
   const latestGameRef = useRef(game);
@@ -127,6 +131,9 @@ export function GameScreen({
   const autoCompleteStallRef = useRef(0);
   const autoCompleteStepRef = useRef(0);
   const autoCompleteTrackedSeedRef = useRef<number | null>(null);
+  const suppressAutoStackRef = useRef(false);
+  const attachAutoStackToLastUndoRef = useRef(false);
+  const autoStackChainingRef = useRef(false);
   const prevStuckRef = useRef(false);
   const elevatedExpiryRef = useRef<Map<string, number>>(new Map());
   const elevatedPruneTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -387,6 +394,88 @@ export function GameScreen({
     [game, isAutoCompleting]
   );
 
+  // Safe Auto-Foundation: automatically sends Aces, 2s, and mathematically safe cards
+  // (rank <= oppMin + 1, or rank <= oppMin + 2 with partner >= rank - 3) to Foundations
+  // during active play, without ever overstacking or interfering with Undo / manual pulls.
+  useEffect(() => {
+    if (
+      !autoFoundationEnabled ||
+      suppressAutoStackRef.current ||
+      isBoardTouchActive ||
+      isAutoCompleting ||
+      autoCompleteReady ||
+      game.isWon ||
+      game.moves === 0 ||
+      isPaused ||
+      userPaused ||
+      dealMenuVisible ||
+      !isAppActive
+    ) {
+      autoStackChainingRef.current = false;
+      return;
+    }
+
+    const safeMove = findSafeAutoFoundationMove(game);
+    if (!safeMove) {
+      autoStackChainingRef.current = false;
+      return;
+    }
+
+    const delayMs = autoStackChainingRef.current ? 105 : 160;
+    const timer = setTimeout(() => {
+      const cur = latestGameRef.current;
+      if (
+        cur.isWon ||
+        isAutoCompletingRef.current ||
+        suppressAutoStackRef.current
+      ) {
+        autoStackChainingRef.current = false;
+        return;
+      }
+      const nextMove = findSafeAutoFoundationMove(cur);
+      if (!nextMove) {
+        autoStackChainingRef.current = false;
+        return;
+      }
+      const next = executeMove(cur, nextMove.from, nextMove.to);
+      if (!next) {
+        autoStackChainingRef.current = false;
+        return;
+      }
+
+      const history = attachAutoStackToLastUndoRef.current
+        ? cur.history
+        : next.history;
+      attachAutoStackToLastUndoRef.current = true;
+      autoStackChainingRef.current = true;
+
+      elevateCards([nextMove.card.id], 280);
+      triggerLightHaptic(hapticsEnabled);
+      playCardSound('foundation', soundEnabled);
+      onUpdateGame(() => ({
+        ...next,
+        history,
+        elapsedSeconds: liveSecondsRef.current,
+      }));
+    }, delayMs);
+
+    return () => clearTimeout(timer);
+  }, [
+    autoFoundationEnabled,
+    isBoardTouchActive,
+    isAutoCompleting,
+    autoCompleteReady,
+    game,
+    isPaused,
+    userPaused,
+    dealMenuVisible,
+    isAppActive,
+    hapticsEnabled,
+    soundEnabled,
+    elevateCards,
+    onUpdateGame,
+  ]);
+
   // Automatically sweep remaining cards to Foundations as soon as all tableau cards are flipped
   // and the deal is guaranteed auto-completable (after a brief pause for the final card flip).
   useEffect(() => {
@@ -443,6 +532,9 @@ export function GameScreen({
   const triggerFreshDeal = (dealFactory: () => GameState) => {
     wonReportedSeedRef.current = null;
     autoCompleteTrackedSeedRef.current = null;
+    suppressAutoStackRef.current = false;
+    attachAutoStackToLastUndoRef.current = false;
+    autoStackChainingRef.current = false;
     setDealMenuVisible(false);
     setSeedInput('');
     setUserPaused(false);
@@ -479,6 +571,9 @@ export function GameScreen({
 
     const next = drawOrRecycleStock(cur);
     if (next !== cur) {
+      suppressAutoStackRef.current = false;
+      attachAutoStackToLastUndoRef.current = false;
+      autoStackChainingRef.current = false;
       elevateCards(movedIds, 280);
       triggerLightHaptic(hapticsEnabled);
       playCardSound(cur.stock.length > 0 ? 'slide' : 'flip', soundEnabled);
@@ -508,6 +603,10 @@ export function GameScreen({
 
       const next = executeMove(cur, from, target);
       if (next) {
+        const pulledFromFoundation = from.zone === 'foundation';
+        suppressAutoStackRef.current = pulledFromFoundation;
+        attachAutoStackToLastUndoRef.current = !pulledFromFoundation;
+        autoStackChainingRef.current = false;
         elevateCards(
           moving.map((c) => c.id),
           280
@@ -543,6 +642,10 @@ export function GameScreen({
       const moving = getMovingCards(cur, from) ?? [];
       const next = executeMove(cur, from, to);
       if (next) {
+        const pulledFromFoundation = from.zone === 'foundation';
+        suppressAutoStackRef.current = pulledFromFoundation;
+        attachAutoStackToLastUndoRef.current = !pulledFromFoundation;
+        autoStackChainingRef.current = false;
         elevateCards(
           moving.map((c) => c.id),
           280
@@ -573,6 +676,9 @@ export function GameScreen({
 
   const handleUndo = () => {
     if (isAutoCompleting || game.history.length === 0) return;
+    suppressAutoStackRef.current = true;
+    attachAutoStackToLastUndoRef.current = false;
+    autoStackChainingRef.current = false;
     setActiveHint(null);
     const next = undoMove(game);
 
@@ -712,6 +818,7 @@ export function GameScreen({
             elevatedIds={elevatedIds}
             shakeEvent={shakeEvent}
             onElevateIds={handleElevateIds}
+            onTouchActiveChange={setIsBoardTouchActive}
             onStockPress={handleStockPress}
             onSmartTap={handleSmartTap}
             onDropMove={handleDropMove}

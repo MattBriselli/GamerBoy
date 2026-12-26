@@ -841,6 +841,7 @@ export default function App() {
           theme={theme}
           hapticsEnabled={settings.hapticsEnabled}
           soundEnabled={settings.soundEnabled ?? true}
+          autoFoundationEnabled={settings.autoFoundationEnabled ?? true}
           victoryCascadeEnabled={settings.victoryCascadeEnabled ?? true}
           showTimerAndScore={settings.showTimerAndScore ?? true}
           leftHanded={settings.leftHanded ?? false}

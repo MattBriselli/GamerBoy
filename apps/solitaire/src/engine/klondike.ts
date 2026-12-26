@@ -740,6 +740,116 @@ export function findHint(state: GameState): HintSuggestion | null {
 }
 
 /**
+ * Mathematically exact Safe Auto-Foundation predicate (Klondike / Horne's rule):
+ * Returns true iff `card` is legally playable to its Foundation AND sending it there
+ * can NEVER overstack or block a winning line:
+ *  1. Aces & 2s (rank <= 2): always safe (nothing stacks on an Ace; only opposite-color
+ *     Aces can stack on a 2, and Aces can always go straight to Foundation).
+ *  2. rank <= oppMin + 1: both opposite-color (rank - 1) cards are already on Foundation,
+ *     so no remaining card can legally sit on `card`.
+ *  3. rank <= oppMin + 2 && partnerTop >= rank - 3 (includes rank <= allMin + 2):
+ *     both opposite-color (rank - 1) cards can go straight to Foundation, and the same-color
+ *     partner (rank - 2) card can also go straight to Foundation with nothing able to sit on it —
+ *     so no stack headed by an opposite-color (rank - 1) can ever be trapped needing `card`.
+ */
+export function isSafeAutoFoundation(
+  card: Card,
+  foundations: GameSnapshot['foundations']
+): boolean {
+  if (findPreferredFoundationIndex(card, foundations) === null) {
+    return false;
+  }
+  if (card.rank <= 2) return true;
+
+  const tops: Record<Card['suit'], number> = {
+    spades: 0,
+    hearts: 0,
+    clubs: 0,
+    diamonds: 0,
+  };
+  for (const pile of foundations) {
+    if (pile.length > 0) {
+      const top = pile[pile.length - 1];
+      tops[top.suit] = top.rank;
+    }
+  }
+
+  const oppMin =
+    card.color === 'red'
+      ? Math.min(tops.spades, tops.clubs)
+      : Math.min(tops.hearts, tops.diamonds);
+
+  if (card.rank <= oppMin + 1) return true;
+
+  const partnerSuit: Card['suit'] =
+    card.suit === 'spades'
+      ? 'clubs'
+      : card.suit === 'clubs'
+        ? 'spades'
+        : card.suit === 'hearts'
+          ? 'diamonds'
+          : 'hearts';
+
+  return card.rank <= oppMin + 2 && tops[partnerSuit] >= card.rank - 3;
+}
+
+export interface SafeAutoFoundationMove {
+  from: PileLocation;
+  to: PileLocation;
+  card: Card;
+}
+
+/**
+ * Finds the next mathematically safe Foundation move from exposed Tableau tops or Waste.
+ * Picks lowest rank first (preferring Tableau over Waste on ties to reveal hidden cards).
+ */
+export function findSafeAutoFoundationMove(
+  state: GameState
+): SafeAutoFoundationMove | null {
+  if (state.isWon) return null;
+
+  const candidates: (SafeAutoFoundationMove & { priority: number })[] = [];
+
+  for (let col = 0; col < 7; col++) {
+    const pile = state.tableau[col];
+    if (pile.length === 0) continue;
+    const card = pile[pile.length - 1];
+    if (!card.faceUp) continue;
+    if (!isSafeAutoFoundation(card, state.foundations)) continue;
+    const fIdx = findPreferredFoundationIndex(card, state.foundations);
+    if (fIdx !== null) {
+      candidates.push({
+        from: { zone: 'tableau', index: col, cardIndex: pile.length - 1 },
+        to: { zone: 'foundation', index: fIdx },
+        card,
+        priority: 0,
+      });
+    }
+  }
+
+  if (state.waste.length > 0) {
+    const card = state.waste[state.waste.length - 1];
+    if (isSafeAutoFoundation(card, state.foundations)) {
+      const fIdx = findPreferredFoundationIndex(card, state.foundations);
+      if (fIdx !== null) {
+        candidates.push({
+          from: { zone: 'waste' },
+          to: { zone: 'foundation', index: fIdx },
+          card,
+          priority: 1,
+        });
+      }
+    }
+  }
+
+  if (candidates.length === 0) return null;
+
+  candidates.sort((a, b) => a.card.rank - b.card.rank || a.priority - b.priority);
+  const { from, to, card } = candidates[0];
+  return { from, to, card };
+}
+
+/**
  * Performs a single greedy step toward Auto-Complete (lowest-rank legal foundation move first,
  * otherwise drawing/recycling stock). Returns null if no greedy step exists.
  */

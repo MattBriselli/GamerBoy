@@ -744,6 +744,35 @@ export function StatsModal({
                   <Text
                     style={[styles.settingTitle, { color: theme.textPrimary }]}
                   >
+                    Auto-Stack Safe Cards
+                  </Text>
+                  <Text
+                    style={[styles.settingSub, { color: theme.textMuted }]}
+                  >
+                    Auto-send Aces, 2s, and mathematically safe cards to Foundations
+                  </Text>
+                </View>
+                <Switch
+                  value={settings.autoFoundationEnabled ?? true}
+                  onValueChange={(val) =>
+                    onUpdateSettings({ autoFoundationEnabled: val })
+                  }
+                  trackColor={{ false: '#64748B', true: theme.accent }}
+                />
+              </View>
+
+              <View
+                style={[
+                  styles.divider,
+                  { backgroundColor: theme.surfaceBorder },
+                ]}
+              />
+
+              <View style={styles.settingRow}>
+                <View style={{ flex: 1 }}>
+                  <Text
+                    style={[styles.settingTitle, { color: theme.textPrimary }]}
+                  >
                     Victory Card Cascade
                   </Text>
                   <Text

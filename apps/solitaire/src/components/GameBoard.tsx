@@ -44,6 +44,7 @@ export interface GameBoardProps {
   elevatedIds: ReadonlySet<string>;
   shakeEvent?: { cardIds: string[]; tick: number } | null;
   onElevateIds: (ids: string[]) => void;
+  onTouchActiveChange?: (active: boolean) => void;
   onStockPress: () => void;
   onSmartTap: (from: PileLocation) => void;
   onDropMove: (from: PileLocation, to: PileLocation) => void;
@@ -231,6 +232,7 @@ export const GameBoard = memo(function GameBoard({
   elevatedIds,
   shakeEvent,
   onElevateIds,
+  onTouchActiveChange,
   onStockPress,
   onSmartTap,
   onDropMove,
@@ -264,6 +266,7 @@ export const GameBoard = memo(function GameBoard({
     metrics,
     poses,
     onElevateIds,
+    onTouchActiveChange,
     onStockPress,
     onSmartTap,
     onDropMove,
@@ -275,6 +278,7 @@ export const GameBoard = memo(function GameBoard({
       metrics,
       poses,
       onElevateIds,
+      onTouchActiveChange,
       onStockPress,
       onSmartTap,
       onDropMove,
@@ -475,7 +479,13 @@ export const GameBoard = memo(function GameBoard({
       onStartShouldSetPanResponder: () => true,
       onMoveShouldSetPanResponder: (_, g) => Math.hypot(g.dx, g.dy) > 4,
       onPanResponderGrant: (evt) => {
-        const { game: curGame, metrics: m, poses: curPoses } = latestRef.current;
+        const {
+          game: curGame,
+          metrics: m,
+          poses: curPoses,
+          onTouchActiveChange: setTouchActive,
+        } = latestRef.current;
+        setTouchActive?.(true);
         const bx = evt.nativeEvent.locationX;
         const by = evt.nativeEvent.locationY;
         const hit = hitTestBoard(bx, by, curGame, m, curPoses);
@@ -559,6 +569,7 @@ export const GameBoard = memo(function GameBoard({
         }
       },
       onPanResponderRelease: (_, g) => {
+        latestRef.current.onTouchActiveChange?.(false);
         const active = gestureRef.current;
         gestureRef.current = null;
 
@@ -636,6 +647,7 @@ export const GameBoard = memo(function GameBoard({
         }
       },
       onPanResponderTerminate: () => {
+        latestRef.current.onTouchActiveChange?.(false);
         const active = gestureRef.current;
         gestureRef.current = null;
         hoverKeyRef.current = null;

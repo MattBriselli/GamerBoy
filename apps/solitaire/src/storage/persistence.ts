@@ -21,6 +21,7 @@ export interface UserSettings {
   cardFaceId: CardFaceId;
   hapticsEnabled: boolean;
   soundEnabled: boolean;
+  autoFoundationEnabled: boolean;
   victoryCascadeEnabled: boolean;
   showTimerAndScore: boolean;
   dailyReminderEnabled: boolean;
@@ -52,6 +53,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   cardFaceId: 'classic',
   hapticsEnabled: true,
   soundEnabled: true,
+  autoFoundationEnabled: true,
   victoryCascadeEnabled: true,
   showTimerAndScore: true,
   dailyReminderEnabled: false,
