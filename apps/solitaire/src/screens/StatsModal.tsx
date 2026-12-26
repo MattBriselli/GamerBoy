@@ -749,7 +749,7 @@ export function StatsModal({
                   <Text
                     style={[styles.settingSub, { color: theme.textMuted }]}
                   >
-                    Auto-send Aces, 2s, and mathematically safe cards to Foundations
+                    After you send a card to a Foundation, auto-stack other safe cards
                   </Text>
                 </View>
                 <Switch

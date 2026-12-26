@@ -804,6 +804,19 @@ export interface SafeAutoFoundationMove {
 }
 
 /**
+ * Returns true iff a player-initiated move should arm the safe auto-foundation
+ * cascade — specifically, only when the player sends a card from Waste or Tableau
+ * to a Foundation ("win pile"). Stock draws, Tableau moves, and pulls from a
+ * Foundation do not arm auto-stack so cards never jump off the board unexpectedly.
+ */
+export function shouldArmAutoFoundationCascade(
+  from: PileLocation,
+  to: PileLocation
+): boolean {
+  return to.zone === 'foundation' && from.zone !== 'foundation';
+}
+
+/**
  * Finds the next mathematically safe Foundation move from exposed Tableau tops (all modes)
  * or Waste (Draw 1, or Draw 3 only when Waste holds the sole remaining stock/waste card).
  * In Draw 3 with multiple stock/waste cards, auto-removing from Waste shifts mod-3 parity

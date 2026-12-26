@@ -42,6 +42,7 @@ import {
   getMovingCards,
   hasConstructiveMoves,
   HintSuggestion,
+  shouldArmAutoFoundationCascade,
   stepAutoComplete,
   undoMove,
 } from '../engine/klondike';
@@ -133,7 +134,7 @@ export function GameScreen({
   const autoCompleteTrackedSeedRef = useRef<number | null>(null);
   const isBoardTouchActiveRef = useRef(false);
   const autoStackDeferredByTouchRef = useRef(false);
-  const suppressAutoStackRef = useRef(false);
+  const autoStackArmedRef = useRef(false);
   const attachAutoStackToLastUndoRef = useRef(false);
   const autoStackChainingRef = useRef(false);
   const prevAutoFoundationSettingRef = useRef(autoFoundationEnabled);
@@ -163,21 +164,24 @@ export function GameScreen({
     }
   }, []);
 
-  // Reset auto-stack suppression/attachment cleanly when the user toggles the setting
+  // Reset auto-stack cascade state cleanly when the user toggles the setting
   useEffect(() => {
     if (prevAutoFoundationSettingRef.current !== autoFoundationEnabled) {
       prevAutoFoundationSettingRef.current = autoFoundationEnabled;
-      suppressAutoStackRef.current = false;
+      autoStackArmedRef.current = false;
+      autoStackDeferredByTouchRef.current = false;
       attachAutoStackToLastUndoRef.current = false;
       autoStackChainingRef.current = false;
     }
   }, [autoFoundationEnabled]);
 
-  // Defensively clear touch guard whenever gameplay pauses, backgrounds, or finishes
+  // Defensively clear touch guard & disarmed cascade whenever gameplay pauses, backgrounds, or finishes
   useEffect(() => {
     if (isPaused || userPaused || dealMenuVisible || game.isWon || !isAppActive) {
       isBoardTouchActiveRef.current = false;
       autoStackDeferredByTouchRef.current = false;
+      autoStackArmedRef.current = false;
+      autoStackChainingRef.current = false;
     }
   }, [isPaused, userPaused, dealMenuVisible, game.isWon, isAppActive]);
 
@@ -433,13 +437,14 @@ export function GameScreen({
     [game, isAutoCompleting]
   );
 
-  // Safe Auto-Foundation: automatically sends Aces, 2s, and mathematically safe cards
-  // (rank <= oppMin + 1, or rank <= oppMin + 2 with partner >= rank - 3) to Foundations
-  // during active play, without ever overstacking or interfering with Undo / manual pulls.
+  // Safe Auto-Foundation: waits for the player to send a card to a Foundation, then
+  // immediately cascades any remaining Aces, 2s, and mathematically safe cards
+  // (rank <= oppMin + 1, or rank <= oppMin + 2 with partner >= rank - 3) without
+  // overstacking or firing unexpectedly on stock draws / tableau flips.
   useEffect(() => {
     if (
       !autoFoundationEnabled ||
-      suppressAutoStackRef.current ||
+      !autoStackArmedRef.current ||
       isAutoCompleting ||
       autoCompleteReady ||
       game.isWon ||
@@ -449,12 +454,16 @@ export function GameScreen({
       dealMenuVisible ||
       !isAppActive
     ) {
+      autoStackArmedRef.current = false;
+      autoStackDeferredByTouchRef.current = false;
       autoStackChainingRef.current = false;
       return;
     }
 
     const safeMove = findSafeAutoFoundationMove(game);
     if (!safeMove) {
+      autoStackArmedRef.current = false;
+      autoStackDeferredByTouchRef.current = false;
       autoStackChainingRef.current = false;
       return;
     }
@@ -465,7 +474,7 @@ export function GameScreen({
       return;
     }
 
-    const delayMs = autoStackChainingRef.current ? 105 : 160;
+    const delayMs = autoStackChainingRef.current ? 105 : 140;
     const timer = setTimeout(() => {
       if (isBoardTouchActiveRef.current) {
         autoStackDeferredByTouchRef.current = true;
@@ -476,18 +485,21 @@ export function GameScreen({
       if (
         cur.isWon ||
         isAutoCompletingRef.current ||
-        suppressAutoStackRef.current
+        !autoStackArmedRef.current
       ) {
+        autoStackArmedRef.current = false;
         autoStackChainingRef.current = false;
         return;
       }
       const nextMove = findSafeAutoFoundationMove(cur);
       if (!nextMove) {
+        autoStackArmedRef.current = false;
         autoStackChainingRef.current = false;
         return;
       }
       const next = executeMove(cur, nextMove.from, nextMove.to);
       if (!next) {
+        autoStackArmedRef.current = false;
         autoStackChainingRef.current = false;
         return;
       }
@@ -584,7 +596,7 @@ export function GameScreen({
     autoCompleteTrackedSeedRef.current = null;
     isBoardTouchActiveRef.current = false;
     autoStackDeferredByTouchRef.current = false;
-    suppressAutoStackRef.current = false;
+    autoStackArmedRef.current = false;
     attachAutoStackToLastUndoRef.current = false;
     autoStackChainingRef.current = false;
     setDealMenuVisible(false);
@@ -624,7 +636,8 @@ export function GameScreen({
 
     const next = drawOrRecycleStock(cur);
     if (next !== cur) {
-      suppressAutoStackRef.current = false;
+      autoStackArmedRef.current = false;
+      autoStackDeferredByTouchRef.current = false;
       attachAutoStackToLastUndoRef.current = false;
       autoStackChainingRef.current = false;
       elevateCards(movedIds, 280);
@@ -656,9 +669,10 @@ export function GameScreen({
 
       const next = executeMove(cur, from, target);
       if (next) {
-        const pulledFromFoundation = from.zone === 'foundation';
-        suppressAutoStackRef.current = pulledFromFoundation;
-        attachAutoStackToLastUndoRef.current = !pulledFromFoundation;
+        const armCascade = shouldArmAutoFoundationCascade(from, target);
+        autoStackArmedRef.current = armCascade;
+        autoStackDeferredByTouchRef.current = false;
+        attachAutoStackToLastUndoRef.current = armCascade;
         autoStackChainingRef.current = false;
         elevateCards(
           moving.map((c) => c.id),
@@ -695,9 +709,10 @@ export function GameScreen({
       const moving = getMovingCards(cur, from) ?? [];
       const next = executeMove(cur, from, to);
       if (next) {
-        const pulledFromFoundation = from.zone === 'foundation';
-        suppressAutoStackRef.current = pulledFromFoundation;
-        attachAutoStackToLastUndoRef.current = !pulledFromFoundation;
+        const armCascade = shouldArmAutoFoundationCascade(from, to);
+        autoStackArmedRef.current = armCascade;
+        autoStackDeferredByTouchRef.current = false;
+        attachAutoStackToLastUndoRef.current = armCascade;
         autoStackChainingRef.current = false;
         elevateCards(
           moving.map((c) => c.id),
@@ -730,7 +745,8 @@ export function GameScreen({
   const handleUndo = () => {
     const cur = latestGameRef.current;
     if (cur.isWon || isAutoCompletingRef.current || cur.history.length === 0) return;
-    suppressAutoStackRef.current = true;
+    autoStackArmedRef.current = false;
+    autoStackDeferredByTouchRef.current = false;
     attachAutoStackToLastUndoRef.current = false;
     autoStackChainingRef.current = false;
     setActiveHint(null);

@@ -20,6 +20,7 @@ import {
   hasConstructiveMoves,
   isSafeAutoFoundation,
   rescueShuffleStock,
+  shouldArmAutoFoundationCascade,
   stepAutoComplete,
   undoMove,
 } from '../src/engine/klondike';
@@ -614,6 +615,68 @@ runTest('Safe Auto-Foundation stacks Aces, 2s, +2 from min, and blocks overstack
   expect(
     d3LastWastePick !== null && d3LastWastePick.card.id === 'clubs-1' && d3LastWastePick.from.zone === 'waste',
     'Draw 3 auto-stacks Waste when it is the sole remaining stock/waste card'
+  );
+
+  // 7. Auto-stack cascade ONLY arms when the player sends a card to a Foundation
+  expect(
+    shouldArmAutoFoundationCascade({ zone: 'tableau', index: 0, cardIndex: 0 }, { zone: 'foundation', index: 0 }),
+    'Tableau -> Foundation arms auto-stack cascade'
+  );
+  expect(
+    shouldArmAutoFoundationCascade({ zone: 'waste' }, { zone: 'foundation', index: 1 }),
+    'Waste -> Foundation arms auto-stack cascade'
+  );
+  expect(
+    !shouldArmAutoFoundationCascade({ zone: 'tableau', index: 0, cardIndex: 0 }, { zone: 'tableau', index: 1 }),
+    'Tableau -> Tableau does NOT arm auto-stack cascade'
+  );
+  expect(
+    !shouldArmAutoFoundationCascade({ zone: 'waste' }, { zone: 'tableau', index: 2 }),
+    'Waste -> Tableau does NOT arm auto-stack cascade'
+  );
+  expect(
+    !shouldArmAutoFoundationCascade({ zone: 'foundation', index: 0 }, { zone: 'tableau', index: 2 }),
+    'Foundation -> Tableau pull does NOT arm auto-stack cascade'
+  );
+  expect(
+    !shouldArmAutoFoundationCascade({ zone: 'foundation', index: 0 }, { zone: 'foundation', index: 1 }),
+    'Foundation -> Foundation reshuffle does NOT arm auto-stack cascade'
+  );
+
+  // End-to-end cascade after player taps an Ace: Ace goes first, then safe follow-ups drain, unsafe card stays put
+  const cascadeStart: GameState = {
+    ...dealKlondike({ seed: 2, drawMode: 1, dealType: 'standard' }),
+    stock: [],
+    waste: [mk('spades', 2)],
+    foundations: [[], [], [], []],
+    tableau: [
+      [mk('spades', 1)],
+      [mk('hearts', 1)],
+      [mk('spades', 3)], // unsafe while red Aces/2s aren't stacked (oppMin = 0, rank 3 > 0 + 2)
+      [],
+      [],
+      [],
+      [],
+    ],
+  };
+  const tapFrom = { zone: 'tableau' as const, index: 0, cardIndex: 0 };
+  const tapTo = findSmartMoveForLocation(cascadeStart, tapFrom)!;
+  expect(shouldArmAutoFoundationCascade(tapFrom, tapTo), 'tapping Ace arms cascade');
+  let cur = executeMove(cascadeStart, tapFrom, tapTo)!;
+  const cascadedIds: string[] = [];
+  let nextSafe = findSafeAutoFoundationMove(cur);
+  while (nextSafe) {
+    cascadedIds.push(nextSafe.card.id);
+    cur = executeMove(cur, nextSafe.from, nextSafe.to)!;
+    nextSafe = findSafeAutoFoundationMove(cur);
+  }
+  expect(
+    cascadedIds.join(',') === 'hearts-1,spades-2',
+    `expected hearts-1,spades-2 cascade (got ${cascadedIds.join(',')})`
+  );
+  expect(
+    cur.tableau[2].length === 1 && cur.tableau[2][0].id === 'spades-3',
+    'unsafe 3♠ stays on tableau instead of overstacking'
   );
 });
 
