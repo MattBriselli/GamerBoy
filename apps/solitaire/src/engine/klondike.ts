@@ -87,9 +87,12 @@ function findPreferredFoundationIndex(
       return f;
     }
   }
-  // 2. When Pretty Stack is enabled, alternate Aces Red / Black / Red / Black (ignoring suits)
+  // 2. When Pretty Stack is enabled, alternate Aces by color (default Red / Black / Red / Black,
+  //    or Black / Red / Black / Red if slot 0 already holds a Black Ace from a manual drag or mid-game toggle)
   if (prettyStack && card.rank === 1) {
-    const preferredSlots = card.color === 'red' ? [0, 2] : [1, 3];
+    const slot0IsBlack = foundations[0].length > 0 && foundations[0][0].color === 'black';
+    const useEvenSlots = slot0IsBlack ? card.color === 'black' : card.color === 'red';
+    const preferredSlots = useEvenSlots ? [0, 2] : [1, 3];
     for (const f of preferredSlots) {
       if (foundations[f].length === 0 && canMoveToFoundation(card, foundations[f])) {
         return f;

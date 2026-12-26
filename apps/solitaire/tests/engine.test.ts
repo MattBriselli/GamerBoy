@@ -390,11 +390,30 @@ runTest('Smart-Tap fills empty foundation slots left-to-right and Unlimited Undo
   const psRed2 = findSmartMoveForLocation(base, { zone: 'waste' }, true);
   expect(psRed2?.zone === 'foundation' && psRed2.index === 2, 'Pretty Stack routes second red Ace (♥) to slot 2');
 
-  // Pretty Stack fallback if a player manually dragged Aces into mismatched slots
+  // Pretty Stack adapts parity if a Black Ace is already in slot 0 (e.g. manual drag or mid-game toggle)
+  base.foundations = [[spadesAce], [], [], []];
+  base.waste = [diamondsAce];
+  const psAdaptedRed = findSmartMoveForLocation(base, { zone: 'waste' }, true);
+  expect(psAdaptedRed?.zone === 'foundation' && psAdaptedRed.index === 1, 'Pretty Stack adapts to Black/Red/Black/Red when slot 0 is Black');
+
+  base.foundations = [[spadesAce], [diamondsAce], [], []];
+  base.waste = [clubsAce];
+  const psAdaptedBlack = findSmartMoveForLocation(base, { zone: 'waste' }, true);
+  expect(psAdaptedBlack?.zone === 'foundation' && psAdaptedBlack.index === 2, 'Pretty Stack places second Black Ace in slot 2 to keep alternating');
+
+  // Pretty Stack fallback when both matching-parity slots are already full
   base.foundations = [[spadesAce], [], [clubsAce], []];
   base.waste = [diamondsAce];
   const psFallback = findSmartMoveForLocation(base, { zone: 'waste' }, true);
-  expect(psFallback?.zone === 'foundation' && psFallback.index === 1, 'Pretty Stack falls back to first open slot when color slots are full');
+  expect(psFallback?.zone === 'foundation' && psFallback.index === 1, 'Pretty Stack still alternates into slot 1');
+
+  // Verify Hint & Auto-Complete also honor prettyStack = true
+  base.foundations = [[], [], [], []];
+  base.waste = [clubsAce];
+  const psHint = findHint(base, true);
+  expect(psHint?.to?.zone === 'foundation' && psHint.to.index === 1, 'findHint routes Black Ace to slot 1 when Pretty Stack is on');
+  const psAutoStep = stepAutoComplete(base, true);
+  expect(psAutoStep !== null && psAutoStep.foundations[1][0]?.id === 'clubs-1', 'stepAutoComplete routes Black Ace to slot 1 when Pretty Stack is on');
 
   // Verify undo history grows past the old 100-move cap
   let state = dealKlondike({ seed: 42, drawMode: 1, dealType: 'standard' });
