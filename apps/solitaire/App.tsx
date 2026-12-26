@@ -32,7 +32,6 @@ import {
   submitLeaderboardScore,
   syncPlayerHandle,
   THEMES,
-  ThemeId,
   trackFeatureEvent,
   trackReviewPrompt,
 } from '@gamerboy/core';
@@ -49,7 +48,7 @@ import { DailyScreen } from './src/screens/DailyScreen';
 import { GameScreen } from './src/screens/GameScreen';
 import { HomeScreen } from './src/screens/HomeScreen';
 import { LeaderboardModal } from './src/screens/LeaderboardModal';
-import { StatsModal } from './src/screens/StatsModal';
+import { StatsModal, StatsModalTab } from './src/screens/StatsModal';
 import { StyleModal } from './src/screens/StyleModal';
 import {
   DEFAULT_SETTINGS,
@@ -75,7 +74,7 @@ import {
 import { releaseCardSounds, warmCardSounds } from './src/utils/soundEffects';
 
 type ActiveRoute = 'home' | 'game' | 'daily';
-type PendingModal = 'feedback' | 'leaderboard' | null;
+type PendingModal = 'feedback' | 'leaderboard' | 'style' | null;
 
 const RESOLVED_APP_VERSION = APP_VERSION || '1.0.0';
 setTelemetryAppVersion(RESOLVED_APP_VERSION);
@@ -123,6 +122,7 @@ export default function App() {
   const [activeGame, setActiveGame] = useState<GameState | null>(null);
   const [identity, setIdentity] = useState<PlayerIdentity | null>(null);
   const [statsModalVisible, setStatsModalVisible] = useState(false);
+  const [statsModalTab, setStatsModalTab] = useState<StatsModalTab>('stats');
   const [styleModalVisible, setStyleModalVisible] = useState(false);
   const [leaderboardModalVisible, setLeaderboardModalVisible] = useState(false);
   const [feedbackModalVisible, setFeedbackModalVisible] = useState(false);
@@ -186,6 +186,9 @@ export default function App() {
     } else if (next === 'leaderboard') {
       trackFeatureEvent('gb-solitaire', 'leaderboard_open');
       setLeaderboardModalVisible(true);
+    } else if (next === 'style') {
+      trackFeatureEvent('gb-solitaire', 'style_open');
+      setStyleModalVisible(true);
     }
   }, [clearModalFallbackTimer]);
 
@@ -228,6 +231,20 @@ export default function App() {
     setLeaderboardModalVisible(false);
     setReviewPromptVisible(false);
   }, [schedulePendingModal]);
+
+  const handleOpenStyleFromStats = useCallback(() => {
+    schedulePendingModal('style');
+    setStatsModalVisible(false);
+  }, [schedulePendingModal]);
+
+  const openStatsModal = useCallback(
+    (tab: StatsModalTab) => {
+      cancelReviewPromptTimer();
+      setStatsModalTab(tab);
+      setStatsModalVisible(true);
+    },
+    [cancelReviewPromptTimer]
+  );
 
   const handleOpenLeaderboardFromStats = useCallback(() => {
     schedulePendingModal('leaderboard');
@@ -812,16 +829,13 @@ export default function App() {
             trackFeatureEvent('gb-solitaire', 'style_open');
             setStyleModalVisible(true);
           }}
-          onOpenStats={() => {
-            cancelReviewPromptTimer();
-            setStatsModalVisible(true);
-          }}
+          onOpenStats={() => openStatsModal('stats')}
+          onOpenSettings={() => openStatsModal('settings')}
           onOpenFeedback={() => {
             cancelReviewPromptTimer();
             setFeedbackModalVisible(true);
           }}
           onChangeDrawMode={(drawMode: DrawMode) => updateSettings({ drawMode })}
-          onChangeTheme={(themeId: ThemeId) => updateSettings({ themeId })}
         />
       )}
 
@@ -902,7 +916,8 @@ export default function App() {
             trackFeatureEvent('gb-solitaire', 'style_open');
             setStyleModalVisible(true);
           }}
-          onOpenStats={() => setStatsModalVisible(true)}
+          onOpenStats={() => openStatsModal('stats')}
+          onOpenSettings={() => openStatsModal('settings')}
           onOpenLeaderboardFromVictory={handleOpenLeaderboardFromVictory}
           onDismissGestureTip={handleDismissGestureTip}
           liveSecondsGetterRef={liveSecondsGetterRef}
@@ -919,6 +934,8 @@ export default function App() {
 
       <StatsModal
         visible={statsModalVisible}
+        activeTab={statsModalTab}
+        onChangeTab={setStatsModalTab}
         theme={theme}
         settings={settings}
         stats={stats}
@@ -926,6 +943,7 @@ export default function App() {
         appVersion={RESOLVED_APP_VERSION}
         onClose={() => setStatsModalVisible(false)}
         onDismiss={flushPendingModal}
+        onOpenStyle={handleOpenStyleFromStats}
         onOpenLeaderboard={handleOpenLeaderboardFromStats}
         onRerollHandle={() => void handleRerollHandle()}
         onOpenFeedback={handleOpenFeedbackFromModal}

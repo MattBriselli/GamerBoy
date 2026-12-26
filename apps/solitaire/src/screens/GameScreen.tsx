@@ -76,6 +76,7 @@ export interface GameScreenProps {
   onBackToMenu: () => void;
   onOpenStyle: () => void;
   onOpenStats: () => void;
+  onOpenSettings: () => void;
   onOpenLeaderboardFromVictory?: () => void;
   onDismissGestureTip?: () => void;
   liveSecondsGetterRef?: React.MutableRefObject<(() => number) | null>;
@@ -108,6 +109,7 @@ export function GameScreen({
   onBackToMenu,
   onOpenStyle,
   onOpenStats,
+  onOpenSettings,
   onOpenLeaderboardFromVictory,
   onDismissGestureTip,
   liveSecondsGetterRef,
@@ -139,6 +141,7 @@ export function GameScreen({
   const autoStackChainingRef = useRef(false);
   const prevAutoFoundationSettingRef = useRef(autoFoundationEnabled);
   const prevStuckRef = useRef(false);
+  const pendingPauseOpenSettingsRef = useRef(false);
   const elevatedExpiryRef = useRef<Map<string, number>>(new Map());
   const elevatedPruneTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -877,6 +880,7 @@ export function GameScreen({
           }
           onBackToMenu={handleLeaveToMenu}
           onOpenStats={onOpenStats}
+          onOpenSettings={onOpenSettings}
         />
 
         <View style={styles.boardStage}>
@@ -943,6 +947,12 @@ export function GameScreen({
         transparent
         animationType="fade"
         onRequestClose={() => setUserPaused(false)}
+        onDismiss={() => {
+          if (pendingPauseOpenSettingsRef.current) {
+            pendingPauseOpenSettingsRef.current = false;
+            onOpenSettings();
+          }
+        }}
       >
         <View
           style={[
@@ -965,7 +975,7 @@ export function GameScreen({
             </Text>
             <Text style={[styles.sheetSub, { color: theme.textMuted }]}>
               {showTimerAndScore
-                ? `Time ${formatDuration(liveSeconds)} • Score ${game.score} • ${game.moves} moves`
+                ? `Time ${formatDuration(liveSeconds)} • Score ${game.score} • ${game.moves} ${game.moves === 1 ? 'move' : 'moves'}`
                 : `Deal #${game.seed} • Draw ${game.drawMode}`}
             </Text>
 
@@ -975,6 +985,26 @@ export function GameScreen({
             >
               <Text style={[styles.sheetPrimaryText, { color: theme.accentText }]}>
                 ▶ Resume Game
+              </Text>
+            </Pressable>
+
+            <Pressable
+              onPress={() => {
+                if (Platform.OS === 'ios') {
+                  pendingPauseOpenSettingsRef.current = true;
+                  setUserPaused(false);
+                } else {
+                  setUserPaused(false);
+                  onOpenSettings();
+                }
+              }}
+              style={[
+                styles.sheetOptionBtn,
+                { backgroundColor: theme.surface, borderColor: theme.surfaceBorder },
+              ]}
+            >
+              <Text style={[styles.sheetOptionText, { color: theme.textPrimary }]}>
+                ⚙️ Settings
               </Text>
             </Pressable>
 
@@ -1498,6 +1528,7 @@ const styles = StyleSheet.create({
   },
   victoryTrophy: {
     fontSize: 44,
+    textAlign: 'center',
   },
   victoryTitle: {
     fontSize: 26,

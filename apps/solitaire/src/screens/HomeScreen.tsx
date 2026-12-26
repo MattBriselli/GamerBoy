@@ -12,8 +12,6 @@ import { PlayingCard } from '@gamerboy/card-kit';
 import {
   AppTheme,
   formatLocalDate,
-  THEME_LIST,
-  ThemeId,
 } from '@gamerboy/core';
 import { formatDuration } from '../components/TopHud';
 import { ACHIEVEMENTS } from '../engine/achievements';
@@ -34,9 +32,9 @@ export interface HomeScreenProps {
   onOpenLeaderboard: () => void;
   onOpenStyle: () => void;
   onOpenStats: () => void;
+  onOpenSettings: () => void;
   onOpenFeedback: () => void;
   onChangeDrawMode: (mode: DrawMode) => void;
-  onChangeTheme: (themeId: ThemeId) => void;
 }
 
 const HERO_BACK: Card = {
@@ -77,9 +75,9 @@ export function HomeScreen({
   onOpenLeaderboard,
   onOpenStyle,
   onOpenStats,
+  onOpenSettings,
   onOpenFeedback,
   onChangeDrawMode,
-  onChangeTheme,
 }: HomeScreenProps) {
   const todayStr = todayStrProp ?? formatLocalDate();
   const isTodayCompleted = stats.completedDailyDates.includes(todayStr);
@@ -91,7 +89,7 @@ export function HomeScreen({
           contentContainerStyle={styles.scrollContent}
           showsVerticalScrollIndicator={false}
         >
-          {/* Top Utility Bar with Style & Settings Buttons */}
+          {/* Top Utility Bar: Style & Settings */}
           <View style={styles.topUtilityRow}>
             <Pressable
               onPress={onOpenStyle}
@@ -108,11 +106,11 @@ export function HomeScreen({
             >
               <Text style={styles.settingsChipIcon}>🎨</Text>
               <Text style={[styles.settingsChipText, { color: theme.textPrimary }]}>
-                Card Style
+                Style
               </Text>
             </Pressable>
             <Pressable
-              onPress={onOpenStats}
+              onPress={onOpenSettings}
               style={({ pressed }) => [
                 styles.settingsChip,
                 {
@@ -122,7 +120,7 @@ export function HomeScreen({
                 },
               ]}
               accessibilityRole="button"
-              accessibilityLabel="Open Settings and Statistics"
+              accessibilityLabel="Open Settings"
             >
               <Text style={styles.settingsChipIcon}>⚙️</Text>
               <Text style={[styles.settingsChipText, { color: theme.textPrimary }]}>
@@ -143,13 +141,13 @@ export function HomeScreen({
               accessibilityLabel="Preview and customize card face and back"
             >
               <View style={{ transform: [{ rotate: '-15deg' }, { translateX: 14 }, { translateY: 4 }] }}>
-                <PlayingCard card={HERO_BACK} width={54} height={76} theme={theme} />
+                <PlayingCard card={HERO_BACK} width={50} height={70} theme={theme} />
               </View>
               <View style={{ transform: [{ rotate: '-2deg' }, { translateY: -2 }], zIndex: 2 }}>
-                <PlayingCard card={HERO_SPADE} width={56} height={80} theme={theme} />
+                <PlayingCard card={HERO_SPADE} width={52} height={74} theme={theme} />
               </View>
               <View style={{ transform: [{ rotate: '12deg' }, { translateX: -14 }, { translateY: 4 }], zIndex: 3 }}>
-                <PlayingCard card={HERO_HEART} width={56} height={80} theme={theme} />
+                <PlayingCard card={HERO_HEART} width={52} height={74} theme={theme} />
               </View>
             </Pressable>
 
@@ -158,9 +156,6 @@ export function HomeScreen({
             </Text>
             <Text style={[styles.brandTitle, { color: theme.textPrimary }]}>
               Solitaire
-            </Text>
-            <Text style={[styles.brandSubtitle, { color: theme.textSecondary }]}>
-              Modern Classic Klondike
             </Text>
           </View>
 
@@ -195,7 +190,8 @@ export function HomeScreen({
                     Continue Game
                   </Text>
                   <Text style={[styles.resumeSub, { color: theme.textMuted }]}>
-                    Score {savedGame.score} • {savedGame.moves} moves •{' '}
+                    Score {savedGame.score} • {savedGame.moves}{' '}
+                    {savedGame.moves === 1 ? 'move' : 'moves'} •{' '}
                     {formatDuration(savedGame.elapsedSeconds)}
                   </Text>
                 </View>
@@ -238,6 +234,50 @@ export function HomeScreen({
               <Text style={[styles.ctaChevron, { color: theme.accentText }]}>›</Text>
             </Pressable>
 
+            {/* Compact inline Draw Mode toggle */}
+            <View
+              style={[
+                styles.drawModeBar,
+                {
+                  backgroundColor: theme.surface,
+                  borderColor: theme.surfaceBorder,
+                },
+              ]}
+            >
+              <Text style={[styles.prefLabel, { color: theme.textSecondary }]}>
+                Draw Mode
+              </Text>
+              <View
+                style={[
+                  styles.segmentedGroup,
+                  { backgroundColor: theme.slotBg, borderColor: theme.surfaceBorder },
+                ]}
+              >
+                {([1, 3] as DrawMode[]).map((mode) => {
+                  const active = settings.drawMode === mode;
+                  return (
+                    <Pressable
+                      key={mode}
+                      onPress={() => onChangeDrawMode(mode)}
+                      style={[
+                        styles.segmentBtn,
+                        active && { backgroundColor: theme.accent },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.segmentText,
+                          { color: active ? theme.accentText : theme.textSecondary },
+                        ]}
+                      >
+                        Draw {mode}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </View>
+
             {/* Daily Challenge Card */}
             <Pressable
               onPress={onOpenDailyChallenge}
@@ -265,8 +305,8 @@ export function HomeScreen({
                   </Text>
                   <Text style={[styles.cardSubtitle, { color: theme.textSecondary }]}>
                     {isTodayCompleted
-                      ? `Today's crown earned! (${stats.completedDailyDates.length} total)`
-                      : `Play today's board (${todayStr})`}
+                      ? `Today's crown earned (${stats.completedDailyDates.length} total)`
+                      : "Play today's board"}
                   </Text>
                 </View>
                 <View
@@ -376,116 +416,13 @@ export function HomeScreen({
               >
                 <Text style={{ fontSize: 20 }}>🏆</Text>
                 <Text style={[styles.halfCardTitle, { color: theme.textPrimary }]}>
-                  Stats &amp; Settings
+                  Stats &amp; Badges
                 </Text>
                 <Text style={[styles.halfCardSub, { color: theme.textMuted }]}>
                   {stats.gamesWon} wins • {stats.unlockedAchievements?.length ?? 0}/
                   {ACHIEVEMENTS.length} badges
                 </Text>
               </Pressable>
-            </View>
-          </View>
-
-          {/* Quick Preferences Strip */}
-          <View
-            style={[
-              styles.prefsPanel,
-              {
-                backgroundColor: theme.surface,
-                borderColor: theme.surfaceBorder,
-              },
-            ]}
-          >
-            {/* Draw 1 / Draw 3 Toggle */}
-            <View style={styles.prefRow}>
-              <Text style={[styles.prefLabel, { color: theme.textSecondary }]}>
-                Draw Mode
-              </Text>
-              <View
-                style={[
-                  styles.segmentedGroup,
-                  { backgroundColor: theme.slotBg, borderColor: theme.surfaceBorder },
-                ]}
-              >
-                {([1, 3] as DrawMode[]).map((mode) => {
-                  const active = settings.drawMode === mode;
-                  return (
-                    <Pressable
-                      key={mode}
-                      onPress={() => onChangeDrawMode(mode)}
-                      style={[
-                        styles.segmentBtn,
-                        active && { backgroundColor: theme.accent },
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.segmentText,
-                          { color: active ? theme.accentText : theme.textSecondary },
-                        ]}
-                      >
-                        Draw {mode}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
-            </View>
-
-            {/* Theme Swatches */}
-            <View style={{ marginTop: 12 }}>
-              <View style={styles.prefLabelRow}>
-                <Text
-                  style={[
-                    styles.prefLabel,
-                    { color: theme.textSecondary },
-                  ]}
-                >
-                  Table Felt
-                </Text>
-                <Pressable
-                  onPress={onOpenStyle}
-                  style={({ pressed }) => ({ opacity: pressed ? 0.65 : 1 })}
-                  accessibilityRole="button"
-                  accessibilityLabel="Customize card faces and backs"
-                >
-                  <Text style={[styles.prefActionLink, { color: theme.accent }]}>
-                    Faces &amp; Backs ›
-                  </Text>
-                </Pressable>
-              </View>
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={styles.swatchRow}
-              >
-                {THEME_LIST.map((t) => {
-                  const selected = settings.themeId === t.id;
-                  return (
-                    <Pressable
-                      key={t.id}
-                      onPress={() => onChangeTheme(t.id)}
-                      style={[
-                        styles.themePill,
-                        {
-                          backgroundColor: t.tableGradient[0],
-                          borderColor: selected ? theme.accent : t.surfaceBorder,
-                          borderWidth: selected ? 2 : 1,
-                        },
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.themePillText,
-                          { color: t.textPrimary },
-                        ]}
-                      >
-                        {t.name.split(' ')[0]}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </ScrollView>
             </View>
           </View>
 
@@ -516,8 +453,8 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     paddingHorizontal: 18,
-    paddingTop: 16,
-    paddingBottom: 24,
+    paddingTop: 10,
+    paddingBottom: 20,
     maxWidth: 500,
     width: '100%',
     alignSelf: 'center',
@@ -546,13 +483,13 @@ const styles = StyleSheet.create({
   },
   heroSection: {
     alignItems: 'center',
-    marginBottom: 22,
+    marginBottom: 16,
   },
   heroCardsCluster: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 12,
+    marginBottom: 8,
   },
   brandEyebrow: {
     fontSize: 11,
@@ -560,15 +497,10 @@ const styles = StyleSheet.create({
     letterSpacing: 2,
   },
   brandTitle: {
-    fontSize: 36,
+    fontSize: 34,
     fontWeight: '900',
     letterSpacing: -0.8,
-    marginTop: 2,
-  },
-  brandSubtitle: {
-    fontSize: 14,
-    fontWeight: '500',
-    marginTop: 2,
+    marginTop: 1,
   },
   resumeCard: {
     borderRadius: 16,
@@ -613,7 +545,7 @@ const styles = StyleSheet.create({
     fontWeight: '800',
   },
   actionsStack: {
-    gap: 12,
+    gap: 10,
   },
   primaryCta: {
     borderRadius: 16,
@@ -695,30 +627,18 @@ const styles = StyleSheet.create({
     fontSize: 12,
     marginTop: 2,
   },
-  prefsPanel: {
-    marginTop: 16,
-    borderRadius: 16,
-    borderWidth: 1,
-    padding: 14,
-  },
-  prefRow: {
+  drawModeBar: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    borderRadius: 14,
+    borderWidth: 1,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
   },
   prefLabel: {
     fontSize: 13,
     fontWeight: '700',
-  },
-  prefLabelRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 8,
-  },
-  prefActionLink: {
-    fontSize: 12,
-    fontWeight: '800',
   },
   segmentedGroup: {
     flexDirection: 'row',
@@ -735,22 +655,9 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '800',
   },
-  swatchRow: {
-    flexDirection: 'row',
-    gap: 6,
-  },
-  themePill: {
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 8,
-  },
-  themePillText: {
-    fontSize: 11,
-    fontWeight: '800',
-  },
   feedbackFooter: {
-    marginTop: 18,
-    paddingVertical: 10,
+    marginTop: 14,
+    paddingVertical: 8,
     alignItems: 'center',
   },
   feedbackFooterText: {

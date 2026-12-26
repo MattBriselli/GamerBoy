@@ -17,6 +17,7 @@ export interface TopHudProps {
   onTogglePause?: () => void;
   onBackToMenu: () => void;
   onOpenStats: () => void;
+  onOpenSettings?: () => void;
 }
 
 export function formatDuration(totalSeconds: number): string {
@@ -43,6 +44,7 @@ export function TopHud({
   onTogglePause,
   onBackToMenu,
   onOpenStats,
+  onOpenSettings,
 }: TopHudProps) {
   const badgeLabel =
     dealType === 'daily'
@@ -150,7 +152,7 @@ export function TopHud({
           </Pressable>
         ) : (
           <Pressable
-            onPress={onOpenStats}
+            onPress={onOpenSettings ?? onOpenStats}
             style={[
               styles.zenBadge,
               { backgroundColor: theme.slotBg, borderColor: theme.surfaceBorder },
