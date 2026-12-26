@@ -787,7 +787,7 @@ export function GameScreen({
         setActiveHint(null);
       } else {
         setActiveHint({
-          description: 'No constructive moves left — try Undo or a New Deal',
+          description: 'No constructive moves left — try Undo or a New Game',
         });
       }
     }
@@ -819,7 +819,7 @@ export function GameScreen({
     const message = [
       `🃏 GamerBoy Solitaire — ${label} (Draw ${game.drawMode})`,
       `🏆 Score: ${game.score} • ⏱ ${formatDuration(liveSeconds)} • ${game.moves} moves`,
-      `Can you beat my time on Seed #${game.seed}?`,
+      `Can you beat my time on Deal #${game.seed}? Enter it in Friend's Deal!`,
       APP_STORE_URL,
     ].join('\n');
 
@@ -950,7 +950,7 @@ export function GameScreen({
             <Text style={[styles.sheetSub, { color: theme.textMuted }]}>
               {showTimerAndScore
                 ? `Time ${formatDuration(liveSeconds)} • Score ${game.score} • ${game.moves} moves`
-                : `Seed #${game.seed} • Draw ${game.drawMode}`}
+                : `Deal #${game.seed} • Draw ${game.drawMode}`}
             </Text>
 
             <Pressable
@@ -1016,7 +1016,7 @@ export function GameScreen({
                   Deal Options
                 </Text>
                 <Text style={[styles.sheetSub, { color: theme.textMuted }]}>
-                  Seed #{game.seed} • Draw {game.drawMode}
+                  Deal #{game.seed} • Draw {game.drawMode}
                 </Text>
 
               <Pressable
@@ -1024,7 +1024,15 @@ export function GameScreen({
                 style={[styles.sheetPrimaryBtn, { backgroundColor: theme.accent }]}
               >
                 <Text style={[styles.sheetPrimaryText, { color: theme.accentText }]}>
-                  ✦ New Winning Deal
+                  ✦ New Game
+                </Text>
+                <Text
+                  style={[
+                    styles.sheetBtnSub,
+                    { color: theme.accentText, opacity: 0.8 },
+                  ]}
+                >
+                  Guaranteed solvable
                 </Text>
               </Pressable>
 
@@ -1036,7 +1044,10 @@ export function GameScreen({
                 ]}
               >
                 <Text style={[styles.sheetOptionText, { color: theme.textPrimary }]}>
-                  🃏 Classic Random Deal
+                  🃏 Random Shuffle
+                </Text>
+                <Text style={[styles.sheetBtnSub, { color: theme.textMuted }]}>
+                  True deck odds — not always solvable
                 </Text>
               </Pressable>
 
@@ -1048,49 +1059,54 @@ export function GameScreen({
                 ]}
               >
                 <Text style={[styles.sheetOptionText, { color: theme.textPrimary }]}>
-                  ↻ Restart Current Board
+                  ↻ Restart This Game
                 </Text>
               </Pressable>
 
-              {/* Race a Friend's Seed # */}
-              <View style={styles.seedRow}>
-                <TextInput
-                  value={seedInput}
-                  onChangeText={(t) => setSeedInput(t.replace(/[^0-9]/g, '').slice(0, 9))}
-                  placeholder="Enter Seed # (e.g. 10027)"
-                  placeholderTextColor={theme.textMuted}
-                  keyboardType="numbers-and-punctuation"
-                  returnKeyType="go"
-                  maxLength={9}
-                  onSubmitEditing={handlePlayCustomSeedSubmit}
-                  style={[
-                    styles.seedInput,
-                    {
-                      backgroundColor: theme.surface,
-                      borderColor: theme.surfaceBorder,
-                      color: theme.textPrimary,
-                    },
-                  ]}
-                />
-                <Pressable
-                  onPress={handlePlayCustomSeedSubmit}
-                  disabled={!(parseInt(seedInput.replace(/[^0-9]/g, ''), 10) > 0)}
-                  style={[
-                    styles.seedGoBtn,
-                    {
-                      backgroundColor: theme.accentSoft,
-                      borderColor: theme.accent,
-                      opacity:
-                        parseInt(seedInput.replace(/[^0-9]/g, ''), 10) > 0
-                          ? 1
-                          : 0.4,
-                    },
-                  ]}
-                >
-                  <Text style={[styles.seedGoText, { color: theme.accent }]}>
-                    Play
-                  </Text>
-                </Pressable>
+              {/* Friend's Deal — play the exact same board by Deal # */}
+              <View style={styles.seedSection}>
+                <Text style={[styles.seedSectionLabel, { color: theme.textMuted }]}>
+                  Friend&apos;s Deal
+                </Text>
+                <View style={styles.seedRow}>
+                  <TextInput
+                    value={seedInput}
+                    onChangeText={(t) => setSeedInput(t.replace(/[^0-9]/g, '').slice(0, 9))}
+                    placeholder="Enter Friend's Deal # (e.g. 10027)"
+                    placeholderTextColor={theme.textMuted}
+                    keyboardType="numbers-and-punctuation"
+                    returnKeyType="go"
+                    maxLength={9}
+                    onSubmitEditing={handlePlayCustomSeedSubmit}
+                    style={[
+                      styles.seedInput,
+                      {
+                        backgroundColor: theme.surface,
+                        borderColor: theme.surfaceBorder,
+                        color: theme.textPrimary,
+                      },
+                    ]}
+                  />
+                  <Pressable
+                    onPress={handlePlayCustomSeedSubmit}
+                    disabled={!(parseInt(seedInput.replace(/[^0-9]/g, ''), 10) > 0)}
+                    style={[
+                      styles.seedGoBtn,
+                      {
+                        backgroundColor: theme.accentSoft,
+                        borderColor: theme.accent,
+                        opacity:
+                          parseInt(seedInput.replace(/[^0-9]/g, ''), 10) > 0
+                            ? 1
+                            : 0.4,
+                      },
+                    ]}
+                  >
+                    <Text style={[styles.seedGoText, { color: theme.accent }]}>
+                      Play
+                    </Text>
+                  </Pressable>
+                </View>
               </View>
 
                 <Pressable
@@ -1287,7 +1303,7 @@ export function GameScreen({
                   },
                 ]}
               >
-                ✦ Play Next Winning Deal
+                ✦ Play Next Game
               </Text>
             </Pressable>
 
@@ -1305,7 +1321,7 @@ export function GameScreen({
               <Text style={[styles.sheetOptionText, { color: theme.accent }]}>
                 {shareFeedback
                   ? '✓ Result Copied to Clipboard!'
-                  : `↗ Share Seed #${game.seed} Challenge`}
+                  : `↗ Share Friend's Deal #${game.seed}`}
               </Text>
             </Pressable>
 
@@ -1407,10 +1423,25 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '700',
   },
+  sheetBtnSub: {
+    fontSize: 11,
+    fontWeight: '500',
+    marginTop: 2,
+  },
+  seedSection: {
+    marginTop: 4,
+    gap: 5,
+  },
+  seedSectionLabel: {
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 0.4,
+    textTransform: 'uppercase',
+    paddingLeft: 2,
+  },
   seedRow: {
     flexDirection: 'row',
     gap: 8,
-    marginTop: 2,
   },
   seedInput: {
     flex: 1,

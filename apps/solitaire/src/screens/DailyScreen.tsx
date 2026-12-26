@@ -411,7 +411,7 @@ export function DailyScreen({
                 { color: theme.accentText, opacity: 0.82 },
               ]}
             >
-              Verified Solvable Seed • Draw {drawMode}
+              Guaranteed solvable • Draw {drawMode}
             </Text>
           </Pressable>
         </ScrollView>

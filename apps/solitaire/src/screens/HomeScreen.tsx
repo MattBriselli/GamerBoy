@@ -182,10 +182,11 @@ export function HomeScreen({
                   ● IN PROGRESS
                 </Text>
                 <Text style={[styles.resumeMeta, { color: theme.textSecondary }]}>
-                  {savedGame.dealType === 'standard'
-                    ? 'CLASSIC'
-                    : savedGame.dealType.toUpperCase()}{' '}
-                  • DRAW {savedGame.drawMode}
+                  {savedGame.dealType === 'daily'
+                    ? `DAILY • DRAW ${savedGame.drawMode}`
+                    : savedGame.dealType === 'standard'
+                    ? `RANDOM • DRAW ${savedGame.drawMode}`
+                    : `DRAW ${savedGame.drawMode}`}
                 </Text>
               </View>
               <View style={styles.resumeRow}>
@@ -223,7 +224,7 @@ export function HomeScreen({
             >
               <View style={{ flex: 1, marginRight: 10 }}>
                 <Text style={[styles.primaryCtaTitle, { color: theme.accentText }]}>
-                  ✦ New Winning Deal
+                  ✦ New Game
                 </Text>
                 <Text
                   style={[
@@ -231,7 +232,7 @@ export function HomeScreen({
                     { color: theme.accentText, opacity: 0.8 },
                   ]}
                 >
-                  100% verified solvable shuffle • Draw {settings.drawMode}
+                  Guaranteed solvable • Draw {settings.drawMode}
                 </Text>
               </View>
               <Text style={[styles.ctaChevron, { color: theme.accentText }]}>›</Text>
@@ -265,7 +266,7 @@ export function HomeScreen({
                   <Text style={[styles.cardSubtitle, { color: theme.textSecondary }]}>
                     {isTodayCompleted
                       ? `Today's crown earned! (${stats.completedDailyDates.length} total)`
-                      : `Play ${todayStr} seeded board`}
+                      : `Play today's board (${todayStr})`}
                   </Text>
                 </View>
                 <View
@@ -355,10 +356,10 @@ export function HomeScreen({
               >
                 <Text style={{ fontSize: 20 }}>🃏</Text>
                 <Text style={[styles.halfCardTitle, { color: theme.textPrimary }]}>
-                  Classic Deal
+                  Random Shuffle
                 </Text>
                 <Text style={[styles.halfCardSub, { color: theme.textMuted }]}>
-                  Pure random deck
+                  True deck odds
                 </Text>
               </Pressable>
 

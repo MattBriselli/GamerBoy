@@ -44,14 +44,10 @@ export function TopHud({
   onBackToMenu,
   onOpenStats,
 }: TopHudProps) {
-  const modeLabel =
+  const badgeLabel =
     dealType === 'daily'
-      ? dailyDate
-        ? dailyDate.slice(5).replace('-', '/')
-        : 'DAILY'
-      : dealType === 'winning'
-      ? 'WINNING'
-      : 'CLASSIC';
+      ? `Daily • Draw ${drawMode}`
+      : `Draw ${drawMode}`;
 
   return (
     <View
@@ -96,7 +92,7 @@ export function TopHud({
             numberOfLines={1}
             maxFontSizeMultiplier={1.15}
           >
-            {modeLabel} • D{drawMode}
+            {badgeLabel}
           </Text>
         </View>
       </View>
