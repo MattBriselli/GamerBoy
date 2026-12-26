@@ -75,7 +75,6 @@ export function dealKlondike({
 }
 
 const MAX_UNDO_HISTORY = 500;
-const PREFERRED_FOUNDATION_SUITS = ['spades', 'hearts', 'clubs', 'diamonds'] as const;
 
 function findPreferredFoundationIndex(
   card: Card,
@@ -87,14 +86,7 @@ function findPreferredFoundationIndex(
       return f;
     }
   }
-  // 2. For Aces, prefer the empty slot matching the board's suit watermark
-  if (card.rank === 1) {
-    const suitSlot = PREFERRED_FOUNDATION_SUITS.indexOf(card.suit);
-    if (suitSlot >= 0 && foundations[suitSlot]?.length === 0) {
-      return suitSlot;
-    }
-  }
-  // 3. Fallback to any empty foundation slot
+  // 2. For Aces, always fill the first empty foundation slot left-to-right
   for (let f = 0; f < 4; f++) {
     if (foundations[f].length === 0 && canMoveToFoundation(card, foundations[f])) {
       return f;

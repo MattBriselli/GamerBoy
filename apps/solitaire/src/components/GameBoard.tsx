@@ -33,7 +33,7 @@ import {
 } from './boardGeometry';
 
 const USE_NATIVE_DRIVER = Platform.OS !== 'web';
-const FOUNDATION_WATERMARKS = ['♠', '♥', '♣', '♦'];
+const FOUNDATION_WATERMARKS = ['A', 'A', 'A', 'A'];
 const ORDERED_CARDS = createOrderedDeck();
 
 export interface GameBoardProps {

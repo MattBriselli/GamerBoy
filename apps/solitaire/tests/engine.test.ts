@@ -344,25 +344,30 @@ runTest('Studio Handle and Player ID generators satisfy leaderboard validation r
   expect(!isValidPlayerId('short'), 'rejects too-short playerId');
 });
 
-runTest('Smart-Tap routes Aces to matching suit watermark slots and Unlimited Undo exceeds 100 moves', () => {
+runTest('Smart-Tap fills empty foundation slots left-to-right and Unlimited Undo exceeds 100 moves', () => {
   const base = dealKlondike({ seed: 77, drawMode: 1, dealType: 'standard' });
   base.foundations = [[], [], [], []];
 
+  const spadesAce: Card = { id: 'spades-1', suit: 'spades', rank: 1, color: 'black', faceUp: true };
   const heartsAce: Card = { id: 'hearts-1', suit: 'hearts', rank: 1, color: 'red', faceUp: true };
   const clubsAce: Card = { id: 'clubs-1', suit: 'clubs', rank: 1, color: 'black', faceUp: true };
   const diamondsAce: Card = { id: 'diamonds-1', suit: 'diamonds', rank: 1, color: 'red', faceUp: true };
 
-  base.waste = [heartsAce];
-  const hDest = findSmartMoveForLocation(base, { zone: 'waste' });
-  expect(hDest?.zone === 'foundation' && hDest.index === 1, 'Ace of Hearts routes to slot 1');
-
-  base.waste = [clubsAce];
-  const cDest = findSmartMoveForLocation(base, { zone: 'waste' });
-  expect(cDest?.zone === 'foundation' && cDest.index === 2, 'Ace of Clubs routes to slot 2');
-
+  // Regardless of suit, first Ace goes to slot 0 (1st slot)
   base.waste = [diamondsAce];
-  const dDest = findSmartMoveForLocation(base, { zone: 'waste' });
-  expect(dDest?.zone === 'foundation' && dDest.index === 3, 'Ace of Diamonds routes to slot 3');
+  const firstDest = findSmartMoveForLocation(base, { zone: 'waste' });
+  expect(firstDest?.zone === 'foundation' && firstDest.index === 0, 'first Ace routes to leftmost slot 0');
+
+  // If slots 0 and 2 (1st and 3rd) already hold Aces, next Ace fills slot 1 (2nd), not slot 3 (4th)
+  base.foundations = [[spadesAce], [], [clubsAce], []];
+  base.waste = [diamondsAce];
+  const gapDest = findSmartMoveForLocation(base, { zone: 'waste' });
+  expect(gapDest?.zone === 'foundation' && gapDest.index === 1, 'Ace of Diamonds fills open slot 1 instead of jumping to slot 3');
+
+  base.foundations = [[spadesAce], [diamondsAce], [clubsAce], []];
+  base.waste = [heartsAce];
+  const lastDest = findSmartMoveForLocation(base, { zone: 'waste' });
+  expect(lastDest?.zone === 'foundation' && lastDest.index === 3, 'final Ace fills remaining slot 3');
 
   // Verify undo history grows past the old 100-move cap
   let state = dealKlondike({ seed: 42, drawMode: 1, dealType: 'standard' });
