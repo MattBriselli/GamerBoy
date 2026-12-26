@@ -57,6 +57,7 @@ export interface GameScreenProps {
   hapticsEnabled: boolean;
   soundEnabled?: boolean;
   autoFoundationEnabled?: boolean;
+  prettyStackEnabled?: boolean;
   victoryCascadeEnabled?: boolean;
   showTimerAndScore?: boolean;
   leftHanded?: boolean;
@@ -90,6 +91,7 @@ export function GameScreen({
   hapticsEnabled,
   soundEnabled = true,
   autoFoundationEnabled = true,
+  prettyStackEnabled = false,
   victoryCascadeEnabled = true,
   showTimerAndScore = true,
   leftHanded = false,
@@ -362,7 +364,7 @@ export function GameScreen({
     }
     const stepTimer = setTimeout(() => {
       const current = latestGameRef.current;
-      const next = stepAutoComplete(current);
+      const next = stepAutoComplete(current, prettyStackEnabled);
       if (!next) {
         setIsAutoCompleting(false);
         return;
@@ -419,6 +421,7 @@ export function GameScreen({
     effectivelyPaused,
     hapticsEnabled,
     soundEnabled,
+    prettyStackEnabled,
     elevateCards,
     commitGameState,
   ]);
@@ -449,7 +452,7 @@ export function GameScreen({
       return;
     }
 
-    const safeMove = findSafeAutoFoundationMove(game);
+    const safeMove = findSafeAutoFoundationMove(game, prettyStackEnabled);
     if (!safeMove) {
       autoStackArmedRef.current = false;
       autoStackDeferredByTouchRef.current = false;
@@ -482,7 +485,7 @@ export function GameScreen({
         autoStackChainingRef.current = false;
         return;
       }
-      const nextMove = findSafeAutoFoundationMove(cur);
+      const nextMove = findSafeAutoFoundationMove(cur, prettyStackEnabled);
       if (!nextMove) {
         autoStackArmedRef.current = false;
         attachAutoStackToLastUndoRef.current = false;
@@ -517,6 +520,7 @@ export function GameScreen({
     return () => clearTimeout(timer);
   }, [
     autoFoundationEnabled,
+    prettyStackEnabled,
     touchResumeTick,
     isAutoCompleting,
     autoCompleteReady,
@@ -649,7 +653,7 @@ export function GameScreen({
       if (expectedCardId && moving[0].id !== expectedCardId) return;
       setActiveHint(null);
 
-      const target = findSmartMoveForLocation(cur, from);
+      const target = findSmartMoveForLocation(cur, from, prettyStackEnabled);
       if (!target) {
         triggerWarningHaptic(hapticsEnabled);
         playCardSound('invalid', soundEnabled);
@@ -689,7 +693,7 @@ export function GameScreen({
         });
       }
     },
-    [elevateCards, hapticsEnabled, soundEnabled, commitGameState]
+    [elevateCards, hapticsEnabled, soundEnabled, prettyStackEnabled, commitGameState]
   );
 
   const handleDropMove = useCallback(
@@ -786,7 +790,7 @@ export function GameScreen({
     const cur = latestGameRef.current;
     if (isAutoCompletingRef.current || cur.isWon) return;
     trackFeatureEvent('gb-solitaire', 'hint');
-    const suggestion = findHint(cur);
+    const suggestion = findHint(cur, prettyStackEnabled);
     if (suggestion) {
       triggerLightHaptic(hapticsEnabled);
       setActiveHint(suggestion);

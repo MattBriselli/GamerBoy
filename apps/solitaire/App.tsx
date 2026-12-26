@@ -503,6 +503,9 @@ export default function App() {
     if (partial.autoFoundationEnabled !== undefined && partial.autoFoundationEnabled !== prev.autoFoundationEnabled) {
       settingEvents.push({ type: 'setting', app: 'gb-solitaire', key: 'auto_stack', value: partial.autoFoundationEnabled ? 'on' : 'off' });
     }
+    if (partial.prettyStackEnabled !== undefined && partial.prettyStackEnabled !== prev.prettyStackEnabled) {
+      settingEvents.push({ type: 'setting', app: 'gb-solitaire', key: 'pretty_stack', value: partial.prettyStackEnabled ? 'on' : 'off' });
+    }
     if (partial.themeId !== undefined && partial.themeId !== prev.themeId) {
       settingEvents.push({ type: 'setting', app: 'gb-solitaire', key: 'theme', value: partial.themeId });
     }
@@ -876,6 +879,7 @@ export default function App() {
           hapticsEnabled={settings.hapticsEnabled}
           soundEnabled={settings.soundEnabled ?? true}
           autoFoundationEnabled={settings.autoFoundationEnabled ?? true}
+          prettyStackEnabled={settings.prettyStackEnabled ?? false}
           victoryCascadeEnabled={settings.victoryCascadeEnabled ?? true}
           showTimerAndScore={settings.showTimerAndScore ?? true}
           leftHanded={settings.leftHanded ?? false}

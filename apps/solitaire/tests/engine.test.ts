@@ -369,6 +369,33 @@ runTest('Smart-Tap fills empty foundation slots left-to-right and Unlimited Undo
   const lastDest = findSmartMoveForLocation(base, { zone: 'waste' });
   expect(lastDest?.zone === 'foundation' && lastDest.index === 3, 'final Ace fills remaining slot 3');
 
+  // Pretty Stack (Red / Black / Red / Black, ignoring suits):
+  base.foundations = [[], [], [], []];
+  base.waste = [clubsAce];
+  const psBlack1 = findSmartMoveForLocation(base, { zone: 'waste' }, true);
+  expect(psBlack1?.zone === 'foundation' && psBlack1.index === 1, 'Pretty Stack routes first black Ace (♣) to slot 1');
+
+  base.foundations = [[], [clubsAce], [], []];
+  base.waste = [diamondsAce];
+  const psRed1 = findSmartMoveForLocation(base, { zone: 'waste' }, true);
+  expect(psRed1?.zone === 'foundation' && psRed1.index === 0, 'Pretty Stack routes first red Ace (♦) to slot 0');
+
+  base.foundations = [[diamondsAce], [clubsAce], [], []];
+  base.waste = [spadesAce];
+  const psBlack2 = findSmartMoveForLocation(base, { zone: 'waste' }, true);
+  expect(psBlack2?.zone === 'foundation' && psBlack2.index === 3, 'Pretty Stack routes second black Ace (♠) to slot 3');
+
+  base.foundations = [[diamondsAce], [clubsAce], [], [spadesAce]];
+  base.waste = [heartsAce];
+  const psRed2 = findSmartMoveForLocation(base, { zone: 'waste' }, true);
+  expect(psRed2?.zone === 'foundation' && psRed2.index === 2, 'Pretty Stack routes second red Ace (♥) to slot 2');
+
+  // Pretty Stack fallback if a player manually dragged Aces into mismatched slots
+  base.foundations = [[spadesAce], [], [clubsAce], []];
+  base.waste = [diamondsAce];
+  const psFallback = findSmartMoveForLocation(base, { zone: 'waste' }, true);
+  expect(psFallback?.zone === 'foundation' && psFallback.index === 1, 'Pretty Stack falls back to first open slot when color slots are full');
+
   // Verify undo history grows past the old 100-move cap
   let state = dealKlondike({ seed: 42, drawMode: 1, dealType: 'standard' });
   for (let i = 0; i < 125; i++) {

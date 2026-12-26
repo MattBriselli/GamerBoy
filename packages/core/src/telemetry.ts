@@ -34,6 +34,7 @@ export type TelemetrySettingKey =
   | 'haptics'
   | 'sound'
   | 'auto_stack'
+  | 'pretty_stack'
   | 'theme'
   | 'card_back'
   | 'card_face'

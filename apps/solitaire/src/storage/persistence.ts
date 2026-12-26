@@ -22,6 +22,7 @@ export interface UserSettings {
   hapticsEnabled: boolean;
   soundEnabled: boolean;
   autoFoundationEnabled: boolean;
+  prettyStackEnabled: boolean;
   victoryCascadeEnabled: boolean;
   showTimerAndScore: boolean;
   dailyReminderEnabled: boolean;
@@ -54,6 +55,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   hapticsEnabled: true,
   soundEnabled: true,
   autoFoundationEnabled: true,
+  prettyStackEnabled: false,
   victoryCascadeEnabled: true,
   showTimerAndScore: true,
   dailyReminderEnabled: false,

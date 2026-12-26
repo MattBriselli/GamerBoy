@@ -78,7 +78,8 @@ const MAX_UNDO_HISTORY = 500;
 
 function findPreferredFoundationIndex(
   card: Card,
-  foundations: Card[][]
+  foundations: Card[][],
+  prettyStack: boolean = false
 ): number | null {
   // 1. Prefer matching non-empty foundation (required for rank > 1)
   for (let f = 0; f < 4; f++) {
@@ -86,7 +87,16 @@ function findPreferredFoundationIndex(
       return f;
     }
   }
-  // 2. For Aces, always fill the first empty foundation slot left-to-right
+  // 2. When Pretty Stack is enabled, alternate Aces Red / Black / Red / Black (ignoring suits)
+  if (prettyStack && card.rank === 1) {
+    const preferredSlots = card.color === 'red' ? [0, 2] : [1, 3];
+    for (const f of preferredSlots) {
+      if (foundations[f].length === 0 && canMoveToFoundation(card, foundations[f])) {
+        return f;
+      }
+    }
+  }
+  // 3. Default (and fallback): fill the first empty foundation slot left-to-right
   for (let f = 0; f < 4; f++) {
     if (foundations[f].length === 0 && canMoveToFoundation(card, foundations[f])) {
       return f;
@@ -304,14 +314,15 @@ export function undoMove(state: GameState): GameState {
  */
 export function findSmartMoveForLocation(
   state: GameSnapshot,
-  from: PileLocation
+  from: PileLocation,
+  prettyStack: boolean = false
 ): PileLocation | null {
   const moving = getMovingCards(state, from);
   if (!moving || moving.length === 0) return null;
 
   // 1. Try Foundation if moving a single card from waste or tableau
   if (moving.length === 1 && from.zone !== 'foundation') {
-    const fIdx = findPreferredFoundationIndex(moving[0], state.foundations);
+    const fIdx = findPreferredFoundationIndex(moving[0], state.foundations, prettyStack);
     if (fIdx !== null) {
       return { zone: 'foundation', index: fIdx };
     }
@@ -588,13 +599,16 @@ export function hasConstructiveMoves(state: GameState): boolean {
  * identical-rank parents unless it uncovers a face-down card, frees an empty column
  * for a King, or exposes a Foundation play). Returns null if the deal is deadlocked.
  */
-export function findHint(state: GameState): HintSuggestion | null {
+export function findHint(
+  state: GameState,
+  prettyStack: boolean = false
+): HintSuggestion | null {
   if (state.isWon) return null;
 
   // 1. Top of Waste -> Foundation
   if (state.waste.length > 0) {
     const wasteCard = state.waste[state.waste.length - 1];
-    const fIdx = findPreferredFoundationIndex(wasteCard, state.foundations);
+    const fIdx = findPreferredFoundationIndex(wasteCard, state.foundations, prettyStack);
     if (fIdx !== null) {
       return {
         from: { zone: 'waste' },
@@ -609,7 +623,7 @@ export function findHint(state: GameState): HintSuggestion | null {
     const pile = state.tableau[col];
     if (pile.length === 0) continue;
     const topCard = pile[pile.length - 1];
-    const fIdx = findPreferredFoundationIndex(topCard, state.foundations);
+    const fIdx = findPreferredFoundationIndex(topCard, state.foundations, prettyStack);
     if (fIdx !== null) {
       return {
         from: { zone: 'tableau', index: col, cardIndex: pile.length - 1 },
@@ -816,7 +830,8 @@ export function shouldArmAutoFoundationCascade(
  * Picks lowest rank first (preferring Tableau over Waste on ties to reveal hidden cards).
  */
 export function findSafeAutoFoundationMove(
-  state: GameState
+  state: GameState,
+  prettyStack: boolean = false
 ): SafeAutoFoundationMove | null {
   if (state.isWon) return null;
 
@@ -827,7 +842,7 @@ export function findSafeAutoFoundationMove(
     if (pile.length === 0) continue;
     const card = pile[pile.length - 1];
     if (!card.faceUp) continue;
-    const fIdx = findPreferredFoundationIndex(card, state.foundations);
+    const fIdx = findPreferredFoundationIndex(card, state.foundations, prettyStack);
     if (fIdx === null) continue;
     if (!isSafeAutoFoundation(card, state.foundations)) continue;
     candidates.push({
@@ -845,7 +860,7 @@ export function findSafeAutoFoundationMove(
   if (allowWasteAutoStack && state.waste.length > 0) {
     const card = state.waste[state.waste.length - 1];
     if (card.faceUp) {
-      const fIdx = findPreferredFoundationIndex(card, state.foundations);
+      const fIdx = findPreferredFoundationIndex(card, state.foundations, prettyStack);
       if (fIdx !== null && isSafeAutoFoundation(card, state.foundations)) {
         candidates.push({
           from: { zone: 'waste' },
@@ -868,7 +883,10 @@ export function findSafeAutoFoundationMove(
  * Performs a single greedy step toward Auto-Complete (lowest-rank legal foundation move first,
  * otherwise drawing/recycling stock). Returns null if no greedy step exists.
  */
-export function stepAutoComplete(state: GameState): GameState | null {
+export function stepAutoComplete(
+  state: GameState,
+  prettyStack: boolean = false
+): GameState | null {
   if (state.isWon) return null;
 
   // Gather all single-card foundation moves and pick lowest rank first so piles stay balanced
@@ -876,7 +894,7 @@ export function stepAutoComplete(state: GameState): GameState | null {
 
   if (state.waste.length > 0) {
     const c = state.waste[state.waste.length - 1];
-    const fIdx = findPreferredFoundationIndex(c, state.foundations);
+    const fIdx = findPreferredFoundationIndex(c, state.foundations, prettyStack);
     if (fIdx !== null) {
       candidates.push({
         from: { zone: 'waste' },
@@ -891,7 +909,7 @@ export function stepAutoComplete(state: GameState): GameState | null {
     if (pile.length === 0) continue;
     const c = pile[pile.length - 1];
     if (!c.faceUp) continue;
-    const fIdx = findPreferredFoundationIndex(c, state.foundations);
+    const fIdx = findPreferredFoundationIndex(c, state.foundations, prettyStack);
     if (fIdx !== null) {
       candidates.push({
         from: { zone: 'tableau', index: col, cardIndex: pile.length - 1 },

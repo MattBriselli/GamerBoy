@@ -680,6 +680,35 @@ export function StatsModal({
                       <Text
                         style={[styles.settingTitle, { color: theme.textPrimary }]}
                       >
+                        Pretty Stack
+                      </Text>
+                      <Text
+                        style={[styles.settingSub, { color: theme.textMuted }]}
+                      >
+                        Alternate Foundation piles Red · Black · Red · Black
+                      </Text>
+                    </View>
+                    <Switch
+                      value={settings.prettyStackEnabled ?? false}
+                      onValueChange={(val) =>
+                        onUpdateSettings({ prettyStackEnabled: val })
+                      }
+                      trackColor={{ false: '#64748B', true: theme.accent }}
+                    />
+                  </View>
+
+                  <View
+                    style={[
+                      styles.divider,
+                      { backgroundColor: theme.surfaceBorder },
+                    ]}
+                  />
+
+                  <View style={styles.settingRow}>
+                    <View style={{ flex: 1 }}>
+                      <Text
+                        style={[styles.settingTitle, { color: theme.textPrimary }]}
+                      >
                         Victory Card Cascade
                       </Text>
                       <Text
