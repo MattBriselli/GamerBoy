@@ -8,8 +8,8 @@ const SOLITAIRE_STORE_IDS = {
   androidPackage: 'com.gamerboy.solitaire',
 };
 
-export function maybeRequestStoreReview(totalGamesWon: number): void {
-  coreMaybeRequestStoreReview(totalGamesWon, { milestones: [10, 25] });
+export function maybeRequestStoreReview(totalGamesWon: number): () => void {
+  return coreMaybeRequestStoreReview(totalGamesWon, { milestones: [10, 25] });
 }
 
 export async function triggerImmediateStoreReview(): Promise<void> {

@@ -263,8 +263,10 @@ export async function openStoreReviewPage(options: {
   androidPackage?: string;
 }): Promise<void> {
   const url =
-    Platform.OS === 'android' && options.androidPackage
-      ? `https://play.google.com/store/apps/details?id=${options.androidPackage}&showAllReviews=true`
+    Platform.OS === 'android'
+      ? options.androidPackage
+        ? `https://play.google.com/store/apps/details?id=${options.androidPackage}&showAllReviews=true`
+        : GAMERBOY_SUPPORT_URL
       : options.iosAppId
         ? `https://apps.apple.com/app/apple-store/id${options.iosAppId}?action=write-review`
         : GAMERBOY_SUPPORT_URL;

@@ -40,14 +40,15 @@ export interface GameBoardProps {
   game: GameState;
   theme: AppTheme;
   leftHanded?: boolean;
+  disabled?: boolean;
   activeHint: HintSuggestion | null;
   elevatedIds: ReadonlySet<string>;
   shakeEvent?: { cardIds: string[]; tick: number } | null;
   onElevateIds: (ids: string[]) => void;
   onTouchActiveChange?: (active: boolean) => void;
   onStockPress: () => void;
-  onSmartTap: (from: PileLocation) => void;
-  onDropMove: (from: PileLocation, to: PileLocation) => void;
+  onSmartTap: (from: PileLocation, expectedCardId?: string) => void;
+  onDropMove: (from: PileLocation, to: PileLocation, expectedCardId?: string) => void;
 }
 
 interface CardAnimController {
@@ -228,6 +229,7 @@ export const GameBoard = memo(function GameBoard({
   game,
   theme,
   leftHanded = false,
+  disabled = false,
   activeHint,
   elevatedIds,
   shakeEvent,
@@ -265,6 +267,7 @@ export const GameBoard = memo(function GameBoard({
     game,
     metrics,
     poses,
+    disabled,
     onElevateIds,
     onTouchActiveChange,
     onStockPress,
@@ -272,11 +275,12 @@ export const GameBoard = memo(function GameBoard({
     onDropMove,
   });
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     latestRef.current = {
       game,
       metrics,
       poses,
+      disabled,
       onElevateIds,
       onTouchActiveChange,
       onStockPress,
@@ -289,6 +293,16 @@ export const GameBoard = memo(function GameBoard({
   const hoverKeyRef = useRef<string | null>(null);
   const prevLayoutKeyRef = useRef<string | null>(null);
   const prevDealKeyRef = useRef<string | null>(null);
+
+  // If the board becomes disabled (Auto-Complete / Victory), abort any active gesture ref cleanly
+  useLayoutEffect(() => {
+    if (!disabled) return;
+    if (gestureRef.current || hoverKeyRef.current) {
+      gestureRef.current = null;
+      hoverKeyRef.current = null;
+      latestRef.current.onTouchActiveChange?.(false);
+    }
+  }, [disabled]);
 
   useEffect(() => {
     return () => {
@@ -493,16 +507,30 @@ export const GameBoard = memo(function GameBoard({
   // Single persistent board-level PanResponder — never recreated across renders
   const boardPanHandlers = useMemo(() => {
     const responder = PanResponder.create({
-      onStartShouldSetPanResponder: () => true,
-      onMoveShouldSetPanResponder: (_, g) => Math.hypot(g.dx, g.dy) > 4,
+      onStartShouldSetPanResponder: (evt) => {
+        const { disabled: isDisabled, game: curGame, metrics: m, poses: curPoses } =
+          latestRef.current;
+        if (isDisabled) return false;
+        const bx = evt.nativeEvent.locationX;
+        const by = evt.nativeEvent.locationY;
+        return hitTestBoard(bx, by, curGame, m, curPoses) !== null;
+      },
+      onMoveShouldSetPanResponder: (_, g) =>
+        !latestRef.current.disabled &&
+        g.numberActiveTouches <= 1 &&
+        Math.hypot(g.dx, g.dy) > 4,
       onPanResponderGrant: (evt) => {
         const {
+          disabled: isDisabled,
           game: curGame,
           metrics: m,
           poses: curPoses,
           onTouchActiveChange: setTouchActive,
         } = latestRef.current;
-        setTouchActive?.(true);
+        if (isDisabled) {
+          gestureRef.current = null;
+          return;
+        }
         const bx = evt.nativeEvent.locationX;
         const by = evt.nativeEvent.locationY;
         const hit = hitTestBoard(bx, by, curGame, m, curPoses);
@@ -511,6 +539,8 @@ export const GameBoard = memo(function GameBoard({
           gestureRef.current = null;
           return;
         }
+
+        setTouchActive?.(true);
 
         if (hit.type === 'stock') {
           gestureRef.current = { hit, dragging: false, basePositions: [] };
@@ -529,6 +559,7 @@ export const GameBoard = memo(function GameBoard({
         };
       },
       onPanResponderMove: (_, g) => {
+        if (latestRef.current.disabled || g.numberActiveTouches > 1) return;
         const active = gestureRef.current;
         if (!active || active.hit?.type !== 'card') return;
 
@@ -624,7 +655,7 @@ export const GameBoard = memo(function GameBoard({
           if (active.hit.type === 'stock') {
             triggerStock();
           } else if (isHitStillAtOrigin(active.hit)) {
-            triggerTap(active.hit.from);
+            triggerTap(active.hit.from, active.hit.cards[0]?.id);
           }
           return;
         }
@@ -648,7 +679,7 @@ export const GameBoard = memo(function GameBoard({
         elevate(movedIds);
 
         if (target) {
-          triggerDrop(active.hit.from, target);
+          triggerDrop(active.hit.from, target, active.hit.cards[0]?.id);
         } else {
           // Smooth spring snap-back to each card's live resting pose
           for (const b of active.basePositions) {
@@ -725,7 +756,12 @@ export const GameBoard = memo(function GameBoard({
     }
   };
 
-  const draggingSet = useMemo(() => new Set(draggingIds), [draggingIds]);
+  const draggingSet = useMemo(
+    () => (disabled ? new Set<string>() : new Set(draggingIds)),
+    [disabled, draggingIds]
+  );
+
+  const activeHoverKey = disabled ? null : hoverKey;
 
   const hintedCardIds = useMemo(() => {
     const set = new Set<string>();
@@ -751,7 +787,7 @@ export const GameBoard = memo(function GameBoard({
   }, [activeHint, game]);
 
   const isDestHighlighted = (zone: 'foundation' | 'tableau', index: number) => {
-    if (hoverKey === `${zone}:${index}`) return true;
+    if (activeHoverKey === `${zone}:${index}`) return true;
     return activeHint?.to?.zone === zone && activeHint?.to?.index === index;
   };
 
@@ -762,6 +798,7 @@ export const GameBoard = memo(function GameBoard({
       {layout && (
         <View
           {...boardPanHandlers}
+          pointerEvents={disabled ? 'none' : 'auto'}
           style={[styles.boardInner, { width: metrics.boardWidth }]}
         >
           {/* STATIC EMPTY SLOTS LAYER */}

@@ -10,7 +10,9 @@ interface ExpoStoreReviewModule {
 
 /**
  * Gently triggers the native iOS SKStoreReviewController / Android ReviewManager
- * prompt after milestone wins (default: 10th and 25th). No-ops on web and TestFlight.
+ * prompt after milestone wins (default: 10th and 25th). Returns a cancel function
+ * so callers can abort if the player starts a new round before the delay fires.
+ * No-ops on web and TestFlight.
  */
 export function maybeRequestStoreReview(
   totalMilestoneCount: number,
@@ -18,19 +20,22 @@ export function maybeRequestStoreReview(
     milestones?: number[];
     delayMs?: number;
   }
-): void {
-  if (Platform.OS === 'web') return;
+): () => void {
+  if (Platform.OS === 'web') return () => {};
   const milestones = options?.milestones ?? DEFAULT_SILENT_MILESTONES;
-  if (!milestones.includes(totalMilestoneCount)) return;
+  if (!milestones.includes(totalMilestoneCount)) return () => {};
 
   const delayMs = options?.delayMs ?? 900;
-  setTimeout(() => {
+  let cancelled = false;
+  const timer = setTimeout(() => {
+    if (cancelled) return;
     void (async () => {
       try {
         const mod = (await import(
           'expo-store-review'
         )) as unknown as ExpoStoreReviewModule;
         if (
+          !cancelled &&
           mod &&
           typeof mod.isAvailableAsync === 'function' &&
           (await mod.isAvailableAsync())
@@ -42,6 +47,11 @@ export function maybeRequestStoreReview(
       }
     })();
   }, delayMs);
+
+  return () => {
+    cancelled = true;
+    clearTimeout(timer);
+  };
 }
 
 /**

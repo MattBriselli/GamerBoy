@@ -55,7 +55,7 @@ async function sha256Hex(input) {
     .slice(0, 32);
 }
 
-async function checkWriteRateLimit(request, env, bucketPrefix) {
+async function checkWriteRateLimit(request, env, ctx, bucketPrefix) {
   if (!env?.DB) return false;
   try {
     const ip = request.headers.get('CF-Connecting-IP') || '0.0.0.0';
@@ -73,10 +73,15 @@ async function checkWriteRateLimit(request, env, bucketPrefix) {
       .first();
     if (Number(row?.count || 0) === 1) {
       const pruneCutoff = utcHourBucket(new Date(Date.now() - 24 * 3600_000));
-      env.DB.prepare(`DELETE FROM leaderboard_rate_limits WHERE hour_bucket < ?`)
+      const prunePromise = env.DB.prepare(
+        `DELETE FROM leaderboard_rate_limits WHERE hour_bucket < ?`
+      )
         .bind(pruneCutoff)
         .run()
         .catch(() => {});
+      if (ctx?.waitUntil) {
+        ctx.waitUntil(prunePromise);
+      }
     }
     return Number(row?.count || 0) > LEADERBOARD_WRITE_MAX_PER_HOUR;
   } catch {
@@ -326,7 +331,7 @@ async function computePlayerChampionBadges(db, game, playerId, todayKey, current
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
 
     if (request.method === 'OPTIONS') {
@@ -427,7 +432,7 @@ export default {
       if (isBotRequest(request)) {
         return new Response(null, { status: 204, headers: CORS_HEADERS });
       }
-      if (await checkWriteRateLimit(request, env, 'submit')) {
+      if (await checkWriteRateLimit(request, env, ctx, 'submit')) {
         return jsonResponse({ ok: false, error: 'Too many submissions. Please try again later.' }, 429);
       }
       let payload;
@@ -445,9 +450,21 @@ export default {
       const rawSubmissionId =
         typeof payload?.submissionId === 'string' ? payload.submissionId.trim() : '';
       const submissionId = rawSubmissionId || null;
-      const score = Math.round(Number(payload?.score));
-      const timeSeconds = Math.round(Number(payload?.timeSeconds));
-      const moves = Math.round(Number(payload?.moves));
+      const rawScore = payload?.score;
+      const rawTimeSeconds = payload?.timeSeconds;
+      const rawMoves = payload?.moves;
+      const score =
+        typeof rawScore === 'number' && Number.isFinite(rawScore)
+          ? Math.round(rawScore)
+          : NaN;
+      const timeSeconds =
+        typeof rawTimeSeconds === 'number' && Number.isFinite(rawTimeSeconds)
+          ? Math.round(rawTimeSeconds)
+          : NaN;
+      const moves =
+        typeof rawMoves === 'number' && Number.isFinite(rawMoves)
+          ? Math.round(rawMoves)
+          : NaN;
       const currentStreak = clampStat(payload?.currentStreak, 10000);
       const bestStreak = Math.max(currentStreak, clampStat(payload?.bestStreak, 10000));
       const gamesWon = clampStat(payload?.gamesWon, 100000);
@@ -484,98 +501,148 @@ export default {
       const dayKey = todayKey;
       const nowIso = now.toISOString();
 
-      if (submissionId) {
-        try {
-          const dedupeRes = await env.DB.prepare(
+      let duplicate = false;
+      try {
+        if (submissionId) {
+          const dailyStmt = env.DB.prepare(
+            `INSERT INTO leaderboard_scores
+               (game, period_type, period_key, player_id, handle, score, time_seconds, moves, wins,
+                current_streak, best_streak, games_started, games_won, updated_at)
+             SELECT ?, 'daily', ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?
+              WHERE NOT EXISTS (
+                SELECT 1 FROM leaderboard_submissions
+                 WHERE game = ? AND player_id = ? AND submission_id = ?
+              )
+             ON CONFLICT(game, period_type, period_key, player_id) DO UPDATE SET
+               handle = excluded.handle,
+               wins = leaderboard_scores.wins + 1,
+               score = MAX(leaderboard_scores.score, excluded.score),
+               time_seconds = MIN(leaderboard_scores.time_seconds, excluded.time_seconds),
+               moves = MIN(leaderboard_scores.moves, excluded.moves),
+               current_streak = CASE
+                 WHEN excluded.games_won >= leaderboard_scores.games_won THEN excluded.current_streak
+                 ELSE leaderboard_scores.current_streak
+               END,
+               best_streak = MAX(leaderboard_scores.best_streak, excluded.best_streak),
+               games_started = MAX(leaderboard_scores.games_started, excluded.games_started),
+               games_won = MAX(leaderboard_scores.games_won, excluded.games_won),
+               updated_at = excluded.updated_at`
+          ).bind(
+            game, dayKey, playerId, handle, score, timeSeconds, moves,
+            currentStreak, bestStreak, gamesStarted, gamesWon, nowIso,
+            game, playerId, submissionId
+          );
+
+          const weeklyStmt = env.DB.prepare(
+            `INSERT INTO leaderboard_scores
+               (game, period_type, period_key, player_id, handle, score, time_seconds, moves, wins,
+                current_streak, best_streak, games_started, games_won, updated_at)
+             SELECT ?, 'weekly', ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?
+              WHERE NOT EXISTS (
+                SELECT 1 FROM leaderboard_submissions
+                 WHERE game = ? AND player_id = ? AND submission_id = ?
+              )
+             ON CONFLICT(game, period_type, period_key, player_id) DO UPDATE SET
+               handle = excluded.handle,
+               score = leaderboard_scores.score + excluded.score,
+               wins = leaderboard_scores.wins + 1,
+               time_seconds = MIN(leaderboard_scores.time_seconds, excluded.time_seconds),
+               moves = MIN(leaderboard_scores.moves, excluded.moves),
+               current_streak = CASE
+                 WHEN excluded.games_won >= leaderboard_scores.games_won THEN excluded.current_streak
+                 ELSE leaderboard_scores.current_streak
+               END,
+               best_streak = MAX(leaderboard_scores.best_streak, excluded.best_streak),
+               games_started = MAX(leaderboard_scores.games_started, excluded.games_started),
+               games_won = MAX(leaderboard_scores.games_won, excluded.games_won),
+               updated_at = excluded.updated_at`
+          ).bind(
+            game, weekKey, playerId, handle, score, timeSeconds, moves,
+            currentStreak, bestStreak, gamesStarted, gamesWon, nowIso,
+            game, playerId, submissionId
+          );
+
+          const dedupeStmt = env.DB.prepare(
             `INSERT OR IGNORE INTO leaderboard_submissions
-               (submission_id, game, player_id, created_at)
+               (game, player_id, submission_id, created_at)
              VALUES (?, ?, ?, ?)`
-          )
-            .bind(submissionId, game, playerId, nowIso)
-            .run();
+          ).bind(game, playerId, submissionId, nowIso);
 
-          const inserted = Number(dedupeRes?.meta?.changes ?? 1);
-          if (inserted === 0) {
-            const [daily, weekly, badges] = await Promise.all([
-              computePlayerRank(env.DB, game, 'daily', dayKey, playerId, 'score'),
-              computePlayerRank(env.DB, game, 'weekly', weekKey, playerId, 'score'),
-              computePlayerChampionBadges(env.DB, game, playerId, todayKey, weekKey),
-            ]);
-            return jsonResponse({
-              ok: true,
-              duplicate: true,
-              dayKey,
-              weekKey,
-              dailyRank: daily.rank,
-              dailyTotal: daily.totalPlayers,
-              weeklyRank: weekly.rank,
-              weeklyTotal: weekly.totalPlayers,
-              badges,
-            });
-          }
+          const batchRes = await env.DB.batch([dailyStmt, weeklyStmt, dedupeStmt]);
+          duplicate = Number(batchRes?.[2]?.meta?.changes ?? 1) === 0;
 
-          if (Math.random() < 0.05) {
+          if (!duplicate && Math.random() < 0.05) {
             const pruneCutoff = new Date(now.getTime() - 14 * 86400_000).toISOString();
-            env.DB.prepare(`DELETE FROM leaderboard_submissions WHERE created_at < ?`)
+            const prunePromise = env.DB.prepare(
+              `DELETE FROM leaderboard_submissions WHERE created_at < ?`
+            )
               .bind(pruneCutoff)
               .run()
               .catch(() => {});
+            if (ctx?.waitUntil) {
+              ctx.waitUntil(prunePromise);
+            }
           }
-        } catch (err) {
-          console.error(
-            JSON.stringify({
-              event: 'leaderboard_dedupe_error',
-              detail: String(err).slice(0, 200),
-            })
+        } else {
+          const dailyStmt = env.DB.prepare(
+            `INSERT INTO leaderboard_scores
+               (game, period_type, period_key, player_id, handle, score, time_seconds, moves, wins,
+                current_streak, best_streak, games_started, games_won, updated_at)
+             VALUES (?, 'daily', ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?)
+             ON CONFLICT(game, period_type, period_key, player_id) DO UPDATE SET
+               handle = excluded.handle,
+               wins = leaderboard_scores.wins + 1,
+               score = MAX(leaderboard_scores.score, excluded.score),
+               time_seconds = MIN(leaderboard_scores.time_seconds, excluded.time_seconds),
+               moves = MIN(leaderboard_scores.moves, excluded.moves),
+               current_streak = CASE
+                 WHEN excluded.games_won >= leaderboard_scores.games_won THEN excluded.current_streak
+                 ELSE leaderboard_scores.current_streak
+               END,
+               best_streak = MAX(leaderboard_scores.best_streak, excluded.best_streak),
+               games_started = MAX(leaderboard_scores.games_started, excluded.games_started),
+               games_won = MAX(leaderboard_scores.games_won, excluded.games_won),
+               updated_at = excluded.updated_at`
+          ).bind(
+            game, dayKey, playerId, handle, score, timeSeconds, moves,
+            currentStreak, bestStreak, gamesStarted, gamesWon, nowIso
           );
+
+          const weeklyStmt = env.DB.prepare(
+            `INSERT INTO leaderboard_scores
+               (game, period_type, period_key, player_id, handle, score, time_seconds, moves, wins,
+                current_streak, best_streak, games_started, games_won, updated_at)
+             VALUES (?, 'weekly', ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?)
+             ON CONFLICT(game, period_type, period_key, player_id) DO UPDATE SET
+               handle = excluded.handle,
+               score = leaderboard_scores.score + excluded.score,
+               wins = leaderboard_scores.wins + 1,
+               time_seconds = MIN(leaderboard_scores.time_seconds, excluded.time_seconds),
+               moves = MIN(leaderboard_scores.moves, excluded.moves),
+               current_streak = CASE
+                 WHEN excluded.games_won >= leaderboard_scores.games_won THEN excluded.current_streak
+                 ELSE leaderboard_scores.current_streak
+               END,
+               best_streak = MAX(leaderboard_scores.best_streak, excluded.best_streak),
+               games_started = MAX(leaderboard_scores.games_started, excluded.games_started),
+               games_won = MAX(leaderboard_scores.games_won, excluded.games_won),
+               updated_at = excluded.updated_at`
+          ).bind(
+            game, weekKey, playerId, handle, score, timeSeconds, moves,
+            currentStreak, bestStreak, gamesStarted, gamesWon, nowIso
+          );
+
+          await env.DB.batch([dailyStmt, weeklyStmt]);
         }
+      } catch (err) {
+        console.error(
+          JSON.stringify({
+            event: 'leaderboard_submit_batch_error',
+            detail: String(err).slice(0, 200),
+          })
+        );
+        return jsonResponse({ ok: false, error: 'Failed to record score. Please retry.' }, 500);
       }
-
-      await env.DB.prepare(
-        `INSERT INTO leaderboard_scores
-           (game, period_type, period_key, player_id, handle, score, time_seconds, moves, wins,
-            current_streak, best_streak, games_started, games_won, updated_at)
-         VALUES (?, 'daily', ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?)
-         ON CONFLICT(game, period_type, period_key, player_id) DO UPDATE SET
-           handle = excluded.handle,
-           wins = leaderboard_scores.wins + 1,
-           score = MAX(leaderboard_scores.score, excluded.score),
-           time_seconds = MIN(leaderboard_scores.time_seconds, excluded.time_seconds),
-           moves = MIN(leaderboard_scores.moves, excluded.moves),
-           current_streak = excluded.current_streak,
-           best_streak = MAX(leaderboard_scores.best_streak, excluded.best_streak),
-           games_started = MAX(leaderboard_scores.games_started, excluded.games_started),
-           games_won = MAX(leaderboard_scores.games_won, excluded.games_won),
-           updated_at = excluded.updated_at`
-      )
-        .bind(
-          game, dayKey, playerId, handle, score, timeSeconds, moves,
-          currentStreak, bestStreak, gamesStarted, gamesWon, nowIso
-        )
-        .run();
-
-      await env.DB.prepare(
-        `INSERT INTO leaderboard_scores
-           (game, period_type, period_key, player_id, handle, score, time_seconds, moves, wins,
-            current_streak, best_streak, games_started, games_won, updated_at)
-         VALUES (?, 'weekly', ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?)
-         ON CONFLICT(game, period_type, period_key, player_id) DO UPDATE SET
-           handle = excluded.handle,
-           score = leaderboard_scores.score + excluded.score,
-           wins = leaderboard_scores.wins + 1,
-           time_seconds = MIN(leaderboard_scores.time_seconds, excluded.time_seconds),
-           moves = MIN(leaderboard_scores.moves, excluded.moves),
-           current_streak = excluded.current_streak,
-           best_streak = MAX(leaderboard_scores.best_streak, excluded.best_streak),
-           games_started = MAX(leaderboard_scores.games_started, excluded.games_started),
-           games_won = MAX(leaderboard_scores.games_won, excluded.games_won),
-           updated_at = excluded.updated_at`
-      )
-        .bind(
-          game, weekKey, playerId, handle, score, timeSeconds, moves,
-          currentStreak, bestStreak, gamesStarted, gamesWon, nowIso
-        )
-        .run();
 
       const [daily, weekly, badges] = await Promise.all([
         computePlayerRank(env.DB, game, 'daily', dayKey, playerId, 'score'),
@@ -585,6 +652,7 @@ export default {
 
       return jsonResponse({
         ok: true,
+        ...(duplicate ? { duplicate: true } : {}),
         dayKey,
         weekKey,
         dailyRank: daily.rank,
@@ -599,7 +667,7 @@ export default {
       if (isBotRequest(request)) {
         return new Response(null, { status: 204, headers: CORS_HEADERS });
       }
-      if (await checkWriteRateLimit(request, env, 'handle')) {
+      if (await checkWriteRateLimit(request, env, ctx, 'handle')) {
         return jsonResponse({ ok: false, error: 'Too many handle updates. Please try again later.' }, 429);
       }
       let payload;

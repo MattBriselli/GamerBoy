@@ -280,7 +280,16 @@ async function postScoreSubmission(
       body: JSON.stringify(payload),
     });
     if (res.ok) {
-      const data = (await res.json().catch(() => null)) as SubmitScoreResult | null;
+      if (res.status === 204) {
+        return { kind: 'permanent_error' };
+      }
+      let data: SubmitScoreResult | null = null;
+      try {
+        data = (await res.json()) as SubmitScoreResult | null;
+      } catch {
+        // Mid-body network drop/truncation — retryable since submissionId is idempotent
+        return { kind: 'retryable_error' };
+      }
       if (data?.ok) {
         return { kind: 'ok', data };
       }

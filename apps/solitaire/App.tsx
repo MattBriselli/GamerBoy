@@ -127,6 +127,7 @@ export default function App() {
   const [leaderboardModalVisible, setLeaderboardModalVisible] = useState(false);
   const [feedbackModalVisible, setFeedbackModalVisible] = useState(false);
   const [reviewPromptVisible, setReviewPromptVisible] = useState(false);
+  const [hasPendingModal, setHasPendingModal] = useState(false);
   const [newlyUnlockedBadges, setNewlyUnlockedBadges] = useState<AchievementDef[]>([]);
   const [lastWinWasHighScore, setLastWinWasHighScore] = useState(false);
   const [lastWinRank, setLastWinRank] = useState<{
@@ -148,6 +149,7 @@ export default function App() {
   const pendingModalRef = useRef<PendingModal>(null);
   const modalFallbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const reviewPromptTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const storeReviewCancelRef = useRef<(() => void) | null>(null);
   const victoryLeaderboardTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
@@ -158,17 +160,6 @@ export default function App() {
     routeRef.current = route;
   }, [route]);
 
-  const cancelReviewPromptTimer = useCallback(() => {
-    if (reviewPromptTimerRef.current) {
-      clearTimeout(reviewPromptTimerRef.current);
-      reviewPromptTimerRef.current = null;
-    }
-    if (victoryLeaderboardTimerRef.current) {
-      clearTimeout(victoryLeaderboardTimerRef.current);
-      victoryLeaderboardTimerRef.current = null;
-    }
-  }, []);
-
   const clearModalFallbackTimer = useCallback(() => {
     if (modalFallbackTimerRef.current) {
       clearTimeout(modalFallbackTimerRef.current);
@@ -176,11 +167,34 @@ export default function App() {
     }
   }, []);
 
+  const cancelPendingModal = useCallback(() => {
+    clearModalFallbackTimer();
+    pendingModalRef.current = null;
+    setHasPendingModal(false);
+  }, [clearModalFallbackTimer]);
+
+  const cancelReviewPromptTimer = useCallback(() => {
+    if (reviewPromptTimerRef.current) {
+      clearTimeout(reviewPromptTimerRef.current);
+      reviewPromptTimerRef.current = null;
+    }
+    if (storeReviewCancelRef.current) {
+      storeReviewCancelRef.current();
+      storeReviewCancelRef.current = null;
+    }
+    if (victoryLeaderboardTimerRef.current) {
+      clearTimeout(victoryLeaderboardTimerRef.current);
+      victoryLeaderboardTimerRef.current = null;
+    }
+    cancelPendingModal();
+  }, [cancelPendingModal]);
+
   const flushPendingModal = useCallback(() => {
     clearModalFallbackTimer();
     const next = pendingModalRef.current;
-    if (!next) return;
     pendingModalRef.current = null;
+    setHasPendingModal(false);
+    if (!next) return;
     if (next === 'feedback') {
       setFeedbackModalVisible(true);
     } else if (next === 'leaderboard') {
@@ -196,10 +210,13 @@ export default function App() {
     (target: Exclude<PendingModal, null>) => {
       cancelReviewPromptTimer();
       pendingModalRef.current = target;
+      setHasPendingModal(true);
       clearModalFallbackTimer();
-      // iOS calls onDismiss on the closing Modal cleanly; Android/Web use a safe fallback timer
-      if (Platform.OS !== 'ios') {
-        modalFallbackTimerRef.current = setTimeout(flushPendingModal, 420);
+      // iOS fires Modal.onDismiss cleanly; Android unmounts synchronously (60ms); Web animates ~250ms (350ms fallback)
+      if (Platform.OS === 'android') {
+        modalFallbackTimerRef.current = setTimeout(flushPendingModal, 60);
+      } else if (Platform.OS === 'web') {
+        modalFallbackTimerRef.current = setTimeout(flushPendingModal, 350);
       }
     },
     [cancelReviewPromptTimer, clearModalFallbackTimer, flushPendingModal]
@@ -872,7 +889,8 @@ export default function App() {
             styleModalVisible ||
             leaderboardModalVisible ||
             feedbackModalVisible ||
-            reviewPromptVisible
+            reviewPromptVisible ||
+            hasPendingModal
           }
           onUpdateGame={handleUpdateGame}
           onGameWon={handleGameWon}
@@ -909,7 +927,10 @@ export default function App() {
                 }
               }, 350);
             } else if (justWon) {
-              maybeRequestStoreReview(currentStats.gamesWon);
+              storeReviewCancelRef.current?.();
+              storeReviewCancelRef.current = maybeRequestStoreReview(
+                currentStats.gamesWon
+              );
             }
           }}
           onOpenStyle={() => {
@@ -941,7 +962,10 @@ export default function App() {
         stats={stats}
         identity={identity}
         appVersion={RESOLVED_APP_VERSION}
-        onClose={() => setStatsModalVisible(false)}
+        onClose={() => {
+          cancelPendingModal();
+          setStatsModalVisible(false);
+        }}
         onDismiss={flushPendingModal}
         onOpenStyle={handleOpenStyleFromStats}
         onOpenLeaderboard={handleOpenLeaderboardFromStats}

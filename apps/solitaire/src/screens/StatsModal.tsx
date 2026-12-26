@@ -139,7 +139,6 @@ export function StatsModal({
               styles.header,
               {
                 backgroundColor: theme.surface,
-                borderBottomColor: theme.surfaceBorder,
               },
             ]}
           >
@@ -199,6 +198,10 @@ export function StatsModal({
                         styles.tabBtnText,
                         { color: selected ? theme.accentText : theme.textSecondary },
                       ]}
+                      numberOfLines={1}
+                      adjustsFontSizeToFit
+                      minimumFontScale={0.85}
+                      maxFontSizeMultiplier={1.15}
                     >
                       {tab.label}
                     </Text>
@@ -990,8 +993,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 18,
-    paddingVertical: 12,
-    borderBottomWidth: StyleSheet.hairlineWidth,
+    paddingTop: 12,
+    paddingBottom: 8,
   },
   headerTitle: {
     fontSize: 18,

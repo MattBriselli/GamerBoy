@@ -26,12 +26,14 @@ export interface SoundEngine<TId extends string> {
 interface MinimalAudioPlayer {
   volume: number;
   play: () => void;
+  pause?: () => void;
   seekTo: (
     seconds: number,
     toleranceMillisBefore?: number,
     toleranceMillisAfter?: number
   ) => Promise<void> | void;
   remove?: () => void;
+  release?: () => void;
 }
 
 interface ExpoAudioModule {
@@ -54,6 +56,7 @@ interface ExpoAudioModule {
 let audioModulePromise: Promise<ExpoAudioModule | null> | null = null;
 let audioModuleMissing = false;
 let audioModeConfigured = false;
+let audioModePromise: Promise<void> | null = null;
 
 async function loadAudioModule(): Promise<ExpoAudioModule | null> {
   if (audioModuleMissing || Platform.OS === 'web') return null;
@@ -79,20 +82,28 @@ async function loadAudioModule(): Promise<ExpoAudioModule | null> {
 
 async function ensureAudioModeConfigured(mod: ExpoAudioModule): Promise<void> {
   if (audioModeConfigured || typeof mod.setAudioModeAsync !== 'function') return;
-  try {
-    await mod.setAudioModeAsync({
-      // Respect the iOS Silent Switch / Android silent ringer
-      playsInSilentMode: false,
-      // Never pause or duck Spotify, Apple Music, Podcasts, or PiP video
-      interruptionMode: 'mixWithOthers',
-      allowsRecording: false,
-      shouldPlayInBackground: false,
-      allowsBackgroundRecording: false,
-    });
-    audioModeConfigured = true;
-  } catch {
-    // Transient AVAudioSession error (e.g. phone call/Siri handoff): retry on next play
-  }
+  if (audioModePromise) return audioModePromise;
+
+  audioModePromise = (async () => {
+    try {
+      await mod.setAudioModeAsync({
+        // Respect the iOS Silent Switch / Android silent ringer
+        playsInSilentMode: false,
+        // Never pause or duck Spotify, Apple Music, Podcasts, or PiP video
+        interruptionMode: 'mixWithOthers',
+        allowsRecording: false,
+        shouldPlayInBackground: false,
+        allowsBackgroundRecording: false,
+      });
+      audioModeConfigured = true;
+    } catch {
+      // Transient AVAudioSession error (e.g. phone call/Siri handoff): retry on next play
+    } finally {
+      audioModePromise = null;
+    }
+  })();
+
+  return audioModePromise;
 }
 
 /**
@@ -105,6 +116,8 @@ export function createSoundEngine<TId extends string>(
   const players = new Map<TId, MinimalAudioPlayer>();
   const lastPlayedAt = new Map<TId, number>();
   const playTokens = new Map<TId, number>();
+  let releaseEpoch = 0;
+  let nextPlayToken = 0;
 
   function getOrCreatePlayer(
     mod: ExpoAudioModule,
@@ -129,27 +142,39 @@ export function createSoundEngine<TId extends string>(
 
   function warm(enabled: boolean): void {
     if (Platform.OS === 'web' || audioModuleMissing) return;
+    const epochAtStart = releaseEpoch;
     void (async () => {
       const mod = await loadAudioModule();
       if (!mod) return;
       await ensureAudioModeConfigured(mod);
-      if (!enabled) return;
+      if (!enabled || releaseEpoch !== epochAtStart) return;
       for (const id of Object.keys(definitions) as TId[]) {
+        if (releaseEpoch !== epochAtStart) return;
         getOrCreatePlayer(mod, id);
       }
     })();
   }
 
   function release(): void {
+    releaseEpoch += 1;
     for (const player of players.values()) {
+      try {
+        player.pause?.();
+      } catch {
+        // Non-fatal
+      }
       try {
         player.remove?.();
       } catch {
         // Non-fatal
       }
+      try {
+        player.release?.();
+      } catch {
+        // Non-fatal
+      }
     }
     players.clear();
-    playTokens.clear();
   }
 
   function play(id: TId, enabled: boolean): void {
@@ -163,21 +188,22 @@ export function createSoundEngine<TId extends string>(
     if (now - prev < minGapMs) return;
     lastPlayedAt.set(id, now);
 
-    const token = (playTokens.get(id) ?? 0) + 1;
+    const epochAtStart = releaseEpoch;
+    const token = ++nextPlayToken;
     playTokens.set(id, token);
 
     void (async () => {
       const mod = await loadAudioModule();
       if (!mod) return;
       await ensureAudioModeConfigured(mod);
-      if (playTokens.get(id) !== token) return;
+      if (releaseEpoch !== epochAtStart || playTokens.get(id) !== token) return;
 
       try {
         const player = getOrCreatePlayer(mod, id);
         if (!player) return;
         // Zero tolerance prevents iOS AVPlayer from staying at EOF on short (<100ms) clips
         await Promise.resolve(player.seekTo(0, 0, 0));
-        if (playTokens.get(id) !== token) return;
+        if (releaseEpoch !== epochAtStart || playTokens.get(id) !== token) return;
         player.play();
       } catch {
         // Non-fatal audio playback failure

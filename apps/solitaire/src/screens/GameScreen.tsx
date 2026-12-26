@@ -118,6 +118,7 @@ export function GameScreen({
   const [isAutoCompleting, setIsAutoCompleting] = useState(false);
   const [dealMenuVisible, setDealMenuVisible] = useState(false);
   const [userPaused, setUserPaused] = useState(false);
+  const [pauseOpeningSettings, setPauseOpeningSettings] = useState(false);
   const [seedInput, setSeedInput] = useState('');
   const [shareFeedback, setShareFeedback] = useState(false);
   const [elevatedIds, setElevatedIds] = useState<ReadonlySet<string>>(EMPTY_SET);
@@ -178,15 +179,19 @@ export function GameScreen({
     }
   }, [autoFoundationEnabled]);
 
+  const effectivelyPaused =
+    isPaused || userPaused || pauseOpeningSettings || dealMenuVisible || !isAppActive;
+
   // Defensively clear touch guard & disarmed cascade whenever gameplay pauses, backgrounds, or finishes
   useEffect(() => {
-    if (isPaused || userPaused || dealMenuVisible || game.isWon || !isAppActive) {
+    if (effectivelyPaused || game.isWon) {
       isBoardTouchActiveRef.current = false;
       autoStackDeferredByTouchRef.current = false;
       autoStackArmedRef.current = false;
+      attachAutoStackToLastUndoRef.current = false;
       autoStackChainingRef.current = false;
     }
-  }, [isPaused, userPaused, dealMenuVisible, game.isWon, isAppActive]);
+  }, [effectivelyPaused, game.isWon]);
 
   useEffect(() => {
     liveSecondsRef.current = liveSeconds;
@@ -334,21 +339,14 @@ export function GameScreen({
 
   // Lightweight local 1-second clock — updates TopHud ONLY without re-rendering GameBoard!
   useEffect(() => {
-    if (
-      game.isWon ||
-      !hasMoves ||
-      dealMenuVisible ||
-      isPaused ||
-      userPaused ||
-      !isAppActive
-    ) {
+    if (game.isWon || !hasMoves || effectivelyPaused) {
       return;
     }
     const timer = setInterval(() => {
       setLiveSeconds((s) => s + 1);
     }, 1000);
     return () => clearInterval(timer);
-  }, [game.isWon, hasMoves, dealMenuVisible, isPaused, userPaused, isAppActive]);
+  }, [game.isWon, hasMoves, effectivelyPaused]);
 
   // Auto-clear hint highlight after 3.2s
   useEffect(() => {
@@ -359,14 +357,7 @@ export function GameScreen({
 
   // Cascading Auto-Complete stepper (pauses with modals/background and aborts on no-progress cycles)
   useEffect(() => {
-    if (
-      !isAutoCompleting ||
-      game.isWon ||
-      isPaused ||
-      userPaused ||
-      dealMenuVisible ||
-      !isAppActive
-    ) {
+    if (!isAutoCompleting || game.isWon || effectivelyPaused) {
       return;
     }
     const stepTimer = setTimeout(() => {
@@ -425,10 +416,7 @@ export function GameScreen({
   }, [
     isAutoCompleting,
     game,
-    isPaused,
-    userPaused,
-    dealMenuVisible,
-    isAppActive,
+    effectivelyPaused,
     hapticsEnabled,
     soundEnabled,
     elevateCards,
@@ -452,13 +440,11 @@ export function GameScreen({
       autoCompleteReady ||
       game.isWon ||
       game.moves === 0 ||
-      isPaused ||
-      userPaused ||
-      dealMenuVisible ||
-      !isAppActive
+      effectivelyPaused
     ) {
       autoStackArmedRef.current = false;
       autoStackDeferredByTouchRef.current = false;
+      attachAutoStackToLastUndoRef.current = false;
       autoStackChainingRef.current = false;
       return;
     }
@@ -467,6 +453,7 @@ export function GameScreen({
     if (!safeMove) {
       autoStackArmedRef.current = false;
       autoStackDeferredByTouchRef.current = false;
+      attachAutoStackToLastUndoRef.current = false;
       autoStackChainingRef.current = false;
       return;
     }
@@ -491,18 +478,21 @@ export function GameScreen({
         !autoStackArmedRef.current
       ) {
         autoStackArmedRef.current = false;
+        attachAutoStackToLastUndoRef.current = false;
         autoStackChainingRef.current = false;
         return;
       }
       const nextMove = findSafeAutoFoundationMove(cur);
       if (!nextMove) {
         autoStackArmedRef.current = false;
+        attachAutoStackToLastUndoRef.current = false;
         autoStackChainingRef.current = false;
         return;
       }
       const next = executeMove(cur, nextMove.from, nextMove.to);
       if (!next) {
         autoStackArmedRef.current = false;
+        attachAutoStackToLastUndoRef.current = false;
         autoStackChainingRef.current = false;
         return;
       }
@@ -531,10 +521,7 @@ export function GameScreen({
     isAutoCompleting,
     autoCompleteReady,
     game,
-    isPaused,
-    userPaused,
-    dealMenuVisible,
-    isAppActive,
+    effectivelyPaused,
     hapticsEnabled,
     soundEnabled,
     elevateCards,
@@ -544,18 +531,18 @@ export function GameScreen({
   // Automatically sweep remaining cards to Foundations as soon as all tableau cards are flipped
   // and the deal is guaranteed auto-completable (after a brief pause for the final card flip).
   useEffect(() => {
-    if (
-      !autoCompleteReady ||
-      isAutoCompleting ||
-      game.isWon ||
-      isPaused ||
-      userPaused ||
-      dealMenuVisible ||
-      !isAppActive
-    ) {
+    if (!autoCompleteReady || isAutoCompleting || game.isWon || effectivelyPaused) {
+      return;
+    }
+    if (isBoardTouchActiveRef.current) {
+      autoStackDeferredByTouchRef.current = true;
       return;
     }
     const triggerTimer = setTimeout(() => {
+      if (isBoardTouchActiveRef.current) {
+        autoStackDeferredByTouchRef.current = true;
+        return;
+      }
       setActiveHint(null);
       if (autoCompleteTrackedSeedRef.current !== latestGameRef.current.seed) {
         autoCompleteTrackedSeedRef.current = latestGameRef.current.seed;
@@ -566,12 +553,10 @@ export function GameScreen({
     return () => clearTimeout(triggerTimer);
   }, [
     autoCompleteReady,
+    touchResumeTick,
     isAutoCompleting,
     game.isWon,
-    isPaused,
-    userPaused,
-    dealMenuVisible,
-    isAppActive,
+    effectivelyPaused,
   ]);
 
   const isStuck = useMemo(
@@ -602,9 +587,11 @@ export function GameScreen({
     autoStackArmedRef.current = false;
     attachAutoStackToLastUndoRef.current = false;
     autoStackChainingRef.current = false;
+    pendingPauseOpenSettingsRef.current = false;
     setDealMenuVisible(false);
     setSeedInput('');
     setUserPaused(false);
+    setPauseOpeningSettings(false);
     setIsAutoCompleting(false);
     setActiveHint(null);
     setShakeEvent(null);
@@ -654,12 +641,14 @@ export function GameScreen({
   }, [elevateCards, hapticsEnabled, soundEnabled, commitGameState]);
 
   const handleSmartTap = useCallback(
-    (from: PileLocation) => {
+    (from: PileLocation, expectedCardId?: string) => {
       const cur = latestGameRef.current;
       if (cur.isWon || isAutoCompletingRef.current) return;
+      const moving = getMovingCards(cur, from) ?? [];
+      if (moving.length === 0) return;
+      if (expectedCardId && moving[0].id !== expectedCardId) return;
       setActiveHint(null);
 
-      const moving = getMovingCards(cur, from) ?? [];
       const target = findSmartMoveForLocation(cur, from);
       if (!target) {
         triggerWarningHaptic(hapticsEnabled);
@@ -704,12 +693,14 @@ export function GameScreen({
   );
 
   const handleDropMove = useCallback(
-    (from: PileLocation, to: PileLocation) => {
+    (from: PileLocation, to: PileLocation, expectedCardId?: string) => {
       const cur = latestGameRef.current;
       if (cur.isWon || isAutoCompletingRef.current) return;
+      const moving = getMovingCards(cur, from) ?? [];
+      if (moving.length === 0) return;
+      if (expectedCardId && moving[0].id !== expectedCardId) return;
       setActiveHint(null);
 
-      const moving = getMovingCards(cur, from) ?? [];
       const next = executeMove(cur, from, to);
       if (next) {
         const armCascade = shouldArmAutoFoundationCascade(from, to);
@@ -792,9 +783,10 @@ export function GameScreen({
   };
 
   const handleHint = () => {
-    if (isAutoCompleting || game.isWon) return;
+    const cur = latestGameRef.current;
+    if (isAutoCompletingRef.current || cur.isWon) return;
     trackFeatureEvent('gb-solitaire', 'hint');
-    const suggestion = findHint(game);
+    const suggestion = findHint(cur);
     if (suggestion) {
       triggerLightHaptic(hapticsEnabled);
       setActiveHint(suggestion);
@@ -868,7 +860,6 @@ export function GameScreen({
           elapsedSeconds={liveSeconds}
           dealType={game.dealType}
           drawMode={game.drawMode}
-          dailyDate={game.dailyDate}
           showTimerAndScore={showTimerAndScore}
           canPause={hasMoves && !game.isWon}
           isPaused={userPaused}
@@ -888,6 +879,7 @@ export function GameScreen({
             game={game}
             theme={theme}
             leftHanded={leftHanded}
+            disabled={isAutoCompleting || game.isWon}
             activeHint={activeHint}
             elevatedIds={elevatedIds}
             shakeEvent={shakeEvent}
@@ -946,8 +938,13 @@ export function GameScreen({
         visible={userPaused && !game.isWon}
         transparent
         animationType="fade"
-        onRequestClose={() => setUserPaused(false)}
+        onRequestClose={() => {
+          pendingPauseOpenSettingsRef.current = false;
+          setPauseOpeningSettings(false);
+          setUserPaused(false);
+        }}
         onDismiss={() => {
+          setPauseOpeningSettings(false);
           if (pendingPauseOpenSettingsRef.current) {
             pendingPauseOpenSettingsRef.current = false;
             onOpenSettings();
@@ -980,7 +977,12 @@ export function GameScreen({
             </Text>
 
             <Pressable
-              onPress={() => setUserPaused(false)}
+              disabled={pauseOpeningSettings}
+              onPress={() => {
+                pendingPauseOpenSettingsRef.current = false;
+                setPauseOpeningSettings(false);
+                setUserPaused(false);
+              }}
               style={[styles.sheetPrimaryBtn, { backgroundColor: theme.accent }]}
             >
               <Text style={[styles.sheetPrimaryText, { color: theme.accentText }]}>
@@ -989,9 +991,11 @@ export function GameScreen({
             </Pressable>
 
             <Pressable
+              disabled={pauseOpeningSettings}
               onPress={() => {
                 if (Platform.OS === 'ios') {
                   pendingPauseOpenSettingsRef.current = true;
+                  setPauseOpeningSettings(true);
                   setUserPaused(false);
                 } else {
                   setUserPaused(false);
@@ -1009,7 +1013,10 @@ export function GameScreen({
             </Pressable>
 
             <Pressable
+              disabled={pauseOpeningSettings}
               onPress={() => {
+                pendingPauseOpenSettingsRef.current = false;
+                setPauseOpeningSettings(false);
                 setUserPaused(false);
                 handleLeaveToMenu();
               }}

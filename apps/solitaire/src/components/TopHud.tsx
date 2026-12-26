@@ -10,7 +10,6 @@ export interface TopHudProps {
   elapsedSeconds: number;
   dealType: DealType;
   drawMode: DrawMode;
-  dailyDate?: string;
   showTimerAndScore?: boolean;
   canPause?: boolean;
   isPaused?: boolean;
@@ -37,7 +36,6 @@ export function TopHud({
   elapsedSeconds,
   dealType,
   drawMode,
-  dailyDate,
   showTimerAndScore = true,
   canPause = false,
   isPaused = false,
@@ -77,6 +75,7 @@ export function TopHud({
         >
           <Text
             style={[styles.menuButtonText, { color: theme.textPrimary }]}
+            numberOfLines={1}
             maxFontSizeMultiplier={1.15}
           >
             ‹ Menu
@@ -160,7 +159,10 @@ export function TopHud({
             accessibilityRole="button"
             accessibilityLabel="Zen mode active — open settings"
           >
-            <Text style={[styles.zenText, { color: theme.textSecondary }]}>
+            <Text
+              style={[styles.zenText, { color: theme.textSecondary }]}
+              maxFontSizeMultiplier={1.15}
+            >
               ✦ ZEN
             </Text>
           </Pressable>
@@ -180,7 +182,10 @@ export function TopHud({
             accessibilityRole="button"
             accessibilityLabel={isPaused ? 'Resume game' : 'Pause game'}
           >
-            <Text style={[styles.pauseText, { color: theme.textPrimary }]}>
+            <Text
+              style={[styles.pauseText, { color: theme.textPrimary }]}
+              maxFontSizeMultiplier={1.15}
+            >
               {isPaused ? '▶' : '⏸'}
             </Text>
           </Pressable>
@@ -223,6 +228,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   modeBadge: {
+    flexShrink: 1,
     paddingHorizontal: 8,
     paddingVertical: 4,
     borderRadius: 6,

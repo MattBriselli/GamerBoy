@@ -137,7 +137,7 @@ export function BoardOverlayControls({
               ]}
             >
               <Text style={[styles.noMovesBtnText, { color: theme.accentText }]}>
-                ✦ New Deal
+                ✦ New Game
               </Text>
             </Pressable>
           </View>
