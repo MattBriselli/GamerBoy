@@ -61,7 +61,7 @@ Living backlog. Agents: surface the open items here at the end of each GamerBoy 
   - Generated Studio Handles (`Adjective + Noun + ##`, e.g. `VelvetAce42`) with 1-tap Reroll — zero login, zero UGC moderation risk
   - Daily & Weekly Top 50 boards + permanent Top-X Champion badges (Daily #1 / Top 10 / Top 50, Weekly #1 / Top 10)
 - [ ] `@gamerboy/multiplayer` transport implementation (Cloudflare Durable Objects — on hold)
-- [ ] Revenue connector: AdMob → God Mode ledger income
+- [x] Revenue connector: AdMob → God Mode ledger income (live YTD/30d earnings, impressions, eCPM & match rate in `ops.mattbriselli.com`)
 
 ## 📣 Portfolio & Discovery
 - [x] Showcase GamerBoy on the Personal Website (`index.html`, `llms.txt`, `resume.json`) with App Store link
