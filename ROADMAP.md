@@ -10,7 +10,7 @@ Living backlog. Agents: surface the open items here at the end of each GamerBoy 
 - [x] Apple App Review approval → **LIVE** at `https://apps.apple.com/us/app/gamerboy-solitaire/id6843199668` (released `2026-12-23T09:26:24Z`)
 - [x] Mark Matt's iPhone as Owner Device (and removed visible toggle from Settings; invisible `gamerboy://owner` link preserved)
 - [x] AdMob App Readiness approved (`2026-12-25`) — live muted gameplay banners (`ca-app-pub-9445578878788319/2666821975`) cleared to serve on iOS (verify **Payments / Tax** profile in AdMob so payouts aren't held)
-- [x] `1.1.0` (Build 11) native build uploaded via free local Xcode + submitted to App Store Review via automated App Store Connect CLI (`scripts/asc.mjs`, `WAITING_FOR_REVIEW`, includes 48 Google `skAdNetworkItems`, `expo-audio`, Style Studio, safe auto-foundation, offline resilience, and plain-English deal copy)
+- [x] `1.1.0` (Build 11) native build uploaded via free local Xcode + submitted via automated App Store Connect CLI (`scripts/asc.mjs`) → **APPROVED & LIVE (`READY_FOR_SALE`)** (includes 48 Google `skAdNetworkItems`, `expo-audio`, Style Studio, safe auto-foundation, Pretty Stack, offline resilience, and plain-English deal copy)
 - [x] Studio rules codified in `STUDIO_PLAYBOOK.md` & `AGENTS.md`, and shared sound engine, rating modal/review helper, and daily reminder promoted into `@gamerboy/core`
 - [x] Refresh `mattbriselli.com` (`index.html`, `neomatt.html`, `llms.txt`, `resume.json` — live App Store link `id6843199668`, deployed `4da098c1`)
 - [ ] **NEXT ACTION — Publish launch posts** (`r/iosgaming`, `r/solitaire`, `r/SideProject`, Show HN) if desired once `1.1.0` is live (skipped for now)
