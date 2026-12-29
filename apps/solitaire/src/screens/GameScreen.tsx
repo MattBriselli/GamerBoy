@@ -339,16 +339,30 @@ export function GameScreen({
 
   const hasMoves = game.moves > 0;
 
+  const autoCompleteReady = useMemo(
+    () => (isAutoCompleting ? false : canAutoComplete(game)),
+    [game, isAutoCompleting]
+  );
+
+  // Stop the clock as soon as auto-win triggers (both the brief flip-settle lead-in and
+  // the cascading sweep) so players aren't penalized while watching cards fly to foundations.
+  const isClockStopped =
+    game.isWon ||
+    !hasMoves ||
+    effectivelyPaused ||
+    isAutoCompleting ||
+    autoCompleteReady;
+
   // Lightweight local 1-second clock — updates TopHud ONLY without re-rendering GameBoard!
   useEffect(() => {
-    if (game.isWon || !hasMoves || effectivelyPaused) {
+    if (isClockStopped) {
       return;
     }
     const timer = setInterval(() => {
       setLiveSeconds((s) => s + 1);
     }, 1000);
     return () => clearInterval(timer);
-  }, [game.isWon, hasMoves, effectivelyPaused]);
+  }, [isClockStopped]);
 
   // Auto-clear hint highlight after 3.2s
   useEffect(() => {
@@ -425,11 +439,6 @@ export function GameScreen({
     elevateCards,
     commitGameState,
   ]);
-
-  const autoCompleteReady = useMemo(
-    () => (isAutoCompleting ? false : canAutoComplete(game)),
-    [game, isAutoCompleting]
-  );
 
   // Safe Auto-Foundation: waits for the player to send a card to a Foundation, then
   // immediately cascades any remaining Aces, 2s, and mathematically safe cards
