@@ -301,12 +301,25 @@ runTest('Left-Handed Layout mirrors Stock/Waste to right and Foundations to left
   expect(leftM.stockCol === 6 && leftM.wasteCol === 5 && leftM.wasteFanDir === -1, 'left-handed top row cols');
   expect(leftM.foundationCol(0) === 0 && leftM.foundationCol(3) === 3, 'left-handed foundations cols 0..3');
 
+  expect(rightM.wasteGap >= 15, `right-handed Stock-to-Waste gap >= 15px (got ${rightM.wasteGap})`);
+  expect(leftM.wasteGap >= 15, `left-handed Stock-to-Waste gap >= 15px (got ${leftM.wasteGap})`);
+
   let state = dealKlondike({ seed: 10027, drawMode: 3, dealType: 'winning' });
   state = drawOrRecycleStock(state); // 3 cards in waste
+  const rightPoses = computeAllCardPoses(state, 3, rightM);
+  const rw0 = rightPoses.get(state.waste[0].id);
+  const rw2 = rightPoses.get(state.waste[2].id);
+  const rStockRightEdge = rightM.colX(rightM.stockCol) + rightM.cardWidth;
+  const rF0LeftEdge = rightM.colX(rightM.foundationCol(0));
+  expect(Boolean(rw0 && rw0.x - rStockRightEdge >= 15), 'right-handed waste sits >= 15px right of Stock');
+  expect(Boolean(rw2 && rw2.x + rightM.cardWidth < rF0LeftEdge), 'right-handed Draw 3 waste does not overlap Foundation 0');
+
   const poses = computeAllCardPoses(state, 3, leftM);
   const w0 = poses.get(state.waste[0].id);
   const w2 = poses.get(state.waste[2].id);
+  const lStockLeftEdge = leftM.colX(leftM.stockCol);
   const f3RightEdge = leftM.colX(leftM.foundationCol(3)) + leftM.cardWidth;
+  expect(Boolean(w0 && lStockLeftEdge - (w0.x + leftM.cardWidth) >= 15), 'left-handed waste sits >= 15px left of Stock');
   expect(Boolean(w0 && w2 && w2.x < w0.x), 'left-handed Draw 3 waste fans leftward');
   expect(Boolean(w2 && w2.x > f3RightEdge), 'left-handed waste fan does not overlap Foundation 3');
 });
@@ -460,12 +473,66 @@ runTest('Dead-End Detection accurately catches stuck boards and reachable Draw-3
   expect(!hasConstructiveMoves(stuck), 'stuck board reports no constructive moves');
   expect(findHint(stuck) === null, 'findHint returns null instead of looping stock on dead-end');
 
-  // Put a playable Ace reachable on a Draw-3 pull (index 0 of 3-card stock -> 3rd card popped -> top of waste)
+  // Fraught final Waste->Tableau move (7♠ -> 8♥) that reveals no hidden card and still deadlocks
+  // must be caught EARLY before the player wastes time making that doomed move
+  const fraughtWasteBoard: GameState = {
+    ...stuck,
+    stock: [],
+    waste: [mk('spades', 7, true)],
+    tableau: [
+      [mk('clubs', 2, false), mk('hearts', 8, true)],
+      [mk('clubs', 4)],
+      [mk('hearts', 4)],
+      [mk('diamonds', 4)],
+      [mk('spades', 6)],
+      [mk('clubs', 6)],
+      [mk('hearts', 6)],
+    ],
+  };
+  expect(
+    !hasConstructiveMoves(fraughtWasteBoard),
+    'catches fraught Waste -> Tableau dead-end early'
+  );
+  expect(
+    findHint(fraughtWasteBoard) === null,
+    'findHint does not recommend fraught Waste -> Tableau dead-end'
+  );
+
+  // Fraught final Tableau->Foundation move (A♠ -> Foundation) with no follow-ups caught EARLY
+  const fraughtFoundationBoard: GameState = {
+    ...stuck,
+    stock: [],
+    waste: [],
+    tableau: [
+      [mk('clubs', 2, false), mk('hearts', 8, true)],
+      [mk('spades', 1, true)],
+      [mk('hearts', 4)],
+      [mk('diamonds', 4)],
+      [mk('spades', 6)],
+      [mk('clubs', 6)],
+      [mk('hearts', 6)],
+    ],
+  };
+  expect(
+    !hasConstructiveMoves(fraughtFoundationBoard),
+    'catches fraught Tableau -> Foundation dead-end early'
+  );
+
+  // Put a playable Ace reachable on a Draw-3 pull that unlocks 2♠ -> Foundation to flip a hidden card
   const recoverable: GameState = {
     ...stuck,
     stock: [mk('spades', 1, false), mk('clubs', 8, false), mk('hearts', 8, false)],
+    tableau: [
+      [mk('hearts', 9, false), mk('spades', 2, true)],
+      [mk('clubs', 4)],
+      [mk('hearts', 4)],
+      [mk('diamonds', 4)],
+      [mk('spades', 6)],
+      [mk('clubs', 6)],
+      [mk('hearts', 6)],
+    ],
   };
-  expect(hasConstructiveMoves(recoverable), 'detects playable Ace reachable in Draw-3 stock');
+  expect(hasConstructiveMoves(recoverable), 'detects playable Ace in Draw-3 stock that flips a hidden card');
   const hint = findHint(recoverable);
   expect(hint !== null && hint.from?.zone === 'stock', 'findHint suggests stock when playable card is reachable');
 
@@ -496,6 +563,14 @@ runTest('Dead-End Detection accurately catches stuck boards and reachable Draw-3
     pullHint !== null && pullHint.from?.zone === 'foundation' && pullHint.to?.zone === 'tableau',
     'findHint suggests constructive Foundation -> Tableau rescue'
   );
+
+  // Verify no verified winning seed falsely triggers deadlock at deal start
+  for (const seed of VERIFIED_WINNING_SEEDS.slice(0, 12)) {
+    const deal1 = dealKlondike({ seed, drawMode: 1, dealType: 'winning' });
+    const deal3 = dealKlondike({ seed, drawMode: 3, dealType: 'winning' });
+    expect(hasConstructiveMoves(deal1), `winning seed ${seed} Draw 1 is not deadlocked at start`);
+    expect(hasConstructiveMoves(deal3), `winning seed ${seed} Draw 3 is not deadlocked at start`);
+  }
 });
 
 runTest('Daily Challenge streaks, monthly medals, and next missed daily date compute accurately', () => {
@@ -731,7 +806,7 @@ runTest('Safe Auto-Foundation stacks Aces, 2s, +2 from min, and blocks overstack
   );
 });
 
-runTest('Smart-Tap moves a base King (and its stack) to another open column and cycles across open columns', () => {
+runTest('Smart-Tap moves Kings as far left as possible and open-to-open King/Ace relocations cost 0 moves', () => {
   const mk = (suit: Card['suit'], rank: Card['rank'], faceUp = true): Card => ({
     id: `${suit}-${rank}`,
     suit,
@@ -740,37 +815,81 @@ runTest('Smart-Tap moves a base King (and its stack) to another open column and 
     faceUp,
   });
 
-  // Base King+Queen stack in col 2, open columns at 0, 4, and 6
+  // Base King+Queen stack in col 4, open columns at 1 and 6
   const base: GameState = {
     ...dealKlondike({ seed: 12, drawMode: 1, dealType: 'standard' }),
     stock: [],
     waste: [],
     foundations: [[], [], [], []],
+    moves: 10,
     tableau: [
-      [],
       [mk('clubs', 7)],
-      [mk('spades', 13), mk('hearts', 12)],
-      [mk('diamonds', 9)],
       [],
+      [mk('diamonds', 9)],
       [mk('clubs', 5)],
+      [mk('spades', 13), mk('hearts', 12)],
+      [mk('hearts', 6)],
       [],
     ],
   };
 
-  // First tap at col 2 moves the whole K+Q stack to the next open column to the right (col 4)
-  const dest1 = findSmartMoveForLocation(base, { zone: 'tableau', index: 2, cardIndex: 0 });
-  expect(dest1?.zone === 'tableau' && dest1.index === 4, 'base King stack moves from col 2 to col 4');
-  const after1 = executeMove(base, { zone: 'tableau', index: 2, cardIndex: 0 }, dest1!)!;
-  expect(after1.tableau[2].length === 0 && after1.tableau[4].length === 2, 'full K+Q stack moved to col 4');
+  // Tapping King in col 4 moves it as far left as possible -> col 1 (NOT col 6), costing 0 moves
+  const dest1 = findSmartMoveForLocation(base, { zone: 'tableau', index: 4, cardIndex: 0 });
+  expect(dest1?.zone === 'tableau' && dest1.index === 1, 'base King stack moves left from col 4 to col 1');
+  const after1 = executeMove(base, { zone: 'tableau', index: 4, cardIndex: 0 }, dest1!)!;
+  expect(after1.tableau[4].length === 0 && after1.tableau[1].length === 2, 'full K+Q stack moved to col 1');
+  expect(after1.moves === 10, `base King open-to-open relocation costs 0 moves (got ${after1.moves})`);
+  expect(undoMove(after1).tableau[4].length === 2, 'Undo still reverses free King relocation');
 
-  // Second tap cycles forward to col 6
-  const dest2 = findSmartMoveForLocation(after1, { zone: 'tableau', index: 4, cardIndex: 0 });
-  expect(dest2?.zone === 'tableau' && dest2.index === 6, 'base King stack cycles from col 4 to col 6');
-  const after2 = executeMove(after1, { zone: 'tableau', index: 4, cardIndex: 0 }, dest2!)!;
+  // When King is already in the leftmost open column (col 1) and cols 4 and 6 are open,
+  // tapping moves it to the leftmost OTHER open column (col 4), still costing 0 moves
+  const dest2 = findSmartMoveForLocation(after1, { zone: 'tableau', index: 1, cardIndex: 0 });
+  expect(dest2?.zone === 'tableau' && dest2.index === 4, 'base King in col 1 moves to leftmost other open col 4');
+  const after2 = executeMove(after1, { zone: 'tableau', index: 1, cardIndex: 0 }, dest2!)!;
+  expect(after2.moves === 10, 'second base King relocation also costs 0 moves');
 
-  // Third tap wraps around to col 0
-  const dest3 = findSmartMoveForLocation(after2, { zone: 'tableau', index: 6, cardIndex: 0 });
-  expect(dest3?.zone === 'tableau' && dest3.index === 0, 'base King stack wraps from col 6 to col 0');
+  // Moving a King sitting ON TOP of a hidden card to an open column DOES cost 1 move (+5 flip)
+  const hiddenKingBoard: GameState = {
+    ...base,
+    moves: 10,
+    score: 0,
+    tableau: [
+      [mk('clubs', 7)],
+      [],
+      [mk('diamonds', 9)],
+      [mk('clubs', 5)],
+      [mk('diamonds', 3, false), mk('spades', 13, true)],
+      [mk('hearts', 6)],
+      [],
+    ],
+  };
+  const revealDest = findSmartMoveForLocation(hiddenKingBoard, { zone: 'tableau', index: 4, cardIndex: 1 });
+  expect(revealDest?.zone === 'tableau' && revealDest.index === 1, 'King on hidden card moves to leftmost open col 1');
+  const afterReveal = executeMove(hiddenKingBoard, { zone: 'tableau', index: 4, cardIndex: 1 }, revealDest!)!;
+  expect(afterReveal.moves === 11, 'King uncovering a hidden card counts as 1 move');
+  expect(afterReveal.score === 5, 'King uncovering a hidden card still awards +5 flip score');
+
+  // Moving a solo Ace between two open foundation slots costs 0 moves; playing Ace from Waste costs 1 move
+  const aceBoard: GameState = {
+    ...base,
+    moves: 10,
+    foundations: [[mk('spades', 1)], [], [], []],
+    waste: [mk('hearts', 1)],
+  };
+  const aceRelocated = executeMove(
+    aceBoard,
+    { zone: 'foundation', index: 0 },
+    { zone: 'foundation', index: 2 }
+  )!;
+  expect(aceRelocated.foundations[2][0]?.id === 'spades-1', 'Ace moved to open foundation slot 2');
+  expect(aceRelocated.moves === 10, `solo Ace open-to-open foundation relocation costs 0 moves (got ${aceRelocated.moves})`);
+
+  const aceFromWaste = executeMove(
+    aceRelocated,
+    { zone: 'waste' },
+    { zone: 'foundation', index: 0 }
+  )!;
+  expect(aceFromWaste.moves === 11, 'Ace from Waste to Foundation still counts as 1 move');
 
   // Returns null when no other open column exists
   const fullBoard: GameState = {

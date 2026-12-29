@@ -267,6 +267,29 @@ export function executeMove(
     }
   }
 
+  // Relocating a base King (or base King-led stack) from one empty/open column to
+  // another empty column, or moving a solo Ace between open foundation slots, is purely
+  // cosmetic reorganization and should not cost a move.
+  const isFreeKingRelocation =
+    from.zone === 'tableau' &&
+    to.zone === 'tableau' &&
+    from.index !== undefined &&
+    to.index !== undefined &&
+    from.index !== to.index &&
+    (from.cardIndex ?? state.tableau[from.index].length - 1) === 0 &&
+    state.tableau[to.index].length === 0 &&
+    moving[0].rank === 13;
+
+  const isFreeAceRelocation =
+    from.zone === 'foundation' &&
+    to.zone === 'foundation' &&
+    from.index !== undefined &&
+    to.index !== undefined &&
+    from.index !== to.index &&
+    state.foundations[from.index].length === 1 &&
+    state.foundations[to.index].length === 0 &&
+    moving[0].rank === 1;
+
   if (to.zone === 'foundation') {
     next.foundations[to.index!].push(moving[0]);
     if (from.zone === 'waste' || from.zone === 'tableau') {
@@ -281,7 +304,9 @@ export function executeMove(
     }
   }
 
-  next.moves += 1;
+  if (!isFreeKingRelocation && !isFreeAceRelocation) {
+    next.moves += 1;
+  }
   const won = isGameWon(next.foundations);
 
   return {
@@ -339,16 +364,9 @@ export function findSmartMoveForLocation(
     }
   }
 
-  // 3. Try empty Tableau column (for Kings). When tapping a King already at the base of
-  // a column (not blocking a hidden card), cycle forward from its current column so repeated
-  // taps can reach every open column instead of ping-ponging between the first two.
-  const isBaseTableauCard =
-    from.zone === 'tableau' &&
-    from.index !== undefined &&
-    (from.cardIndex ?? state.tableau[from.index].length - 1) === 0;
-  const startCol = isBaseTableauCard ? (from.index! + 1) % 7 : 0;
-  for (let offset = 0; offset < 7; offset++) {
-    const col = (startCol + offset) % 7;
+  // 3. Try empty Tableau column (for Kings) — always place as far left as possible
+  // (excluding the King's current column).
+  for (let col = 0; col < 7; col++) {
     if (from.zone === 'tableau' && from.index === col) continue;
     if (state.tableau[col].length === 0 && canMoveToTableau(moving[0], state.tableau[col])) {
       return { zone: 'tableau', index: col };
@@ -510,88 +528,245 @@ function findConstructiveFoundationPull(
   return null;
 }
 
+const MAX_DEADLOCK_STATES = 320;
+
+interface SearchNode {
+  stock: Card[];
+  waste: Card[];
+  foundations: Card[][];
+  tableau: Card[][];
+}
+
+function cloneSearchNode(node: SearchNode): SearchNode {
+  return {
+    stock: node.stock.map(cloneCard),
+    waste: node.waste.map(cloneCard),
+    foundations: node.foundations.map((p) => p.map(cloneCard)),
+    tableau: node.tableau.map((p) => p.map(cloneCard)),
+  };
+}
+
+function isSearchBoardCleared(node: SearchNode): boolean {
+  return (
+    node.stock.length === 0 &&
+    node.waste.length === 0 &&
+    node.tableau.every((p) => p.length === 0)
+  );
+}
+
 /**
- * Checks whether at least one constructive move exists on the board or within
- * one full cycle of the remaining Stock/Waste piles.
+ * Canonical state key for visible-only deadlock BFS.
+ * Sorts foundation tops and tableau columns so cosmetic column/slot permutations
+ * (like moving a base King between empty columns) collapse to the same state.
  */
-export function hasConstructiveMoves(state: GameState): boolean {
-  if (state.isWon) return false;
+function canonicalSearchKey(node: SearchNode): string {
+  const fKey = node.foundations
+    .map((p) => (p.length > 0 ? p[p.length - 1].id : '_'))
+    .sort()
+    .join(',');
+  const tKey = node.tableau
+    .map((p) => p.map((c) => (c.faceUp ? c.id : '?')).join('.'))
+    .sort()
+    .join('|');
+  const sKey = node.stock.map((c) => c.id).join('.');
+  const wKey = node.waste.map((c) => c.id).join('.');
+  return `${fKey}#${tKey}#${sKey}#${wKey}`;
+}
 
-  // 1. Top of Waste -> Foundation or Tableau
-  if (state.waste.length > 0) {
-    const topWaste = state.waste[state.waste.length - 1];
-    if (canAnyCardMoveToBoard(state, [topWaste])) {
-      return true;
-    }
-  }
-
-  // 2. Top of Tableau -> Foundation
+/**
+ * Fast O(1) check: does ANY immediate single tableau move reveal a face-down card right now?
+ */
+function hasImmediateFaceDownReveal(node: SearchNode): boolean {
   for (let col = 0; col < 7; col++) {
-    const pile = state.tableau[col];
-    if (pile.length === 0) continue;
-    const topCard = pile[pile.length - 1];
-    if (findPreferredFoundationIndex(topCard, state.foundations) !== null) {
-      return true;
-    }
-  }
-
-  // Compute reachable waste cards once (also tells us if a King is waiting in stock/waste)
-  const reachableWaste = getReachableWasteCards(state, state.drawMode);
-  const hasWaitingKing =
-    reachableWaste.some((c) => c.rank === 13) ||
-    state.tableau.some((p) =>
-      p.some((c, idx) => c.faceUp && c.rank === 13 && idx > 0)
-    );
-  const hasEmptyCol = state.tableau.some((p) => p.length === 0);
-
-  // 3. Tableau stack -> Tableau that reveals a face-down card or frees a column for a King
-  for (let col = 0; col < 7; col++) {
-    const pile = state.tableau[col];
+    const pile = node.tableau[col];
     const firstFaceUpIdx = pile.findIndex((c) => c.faceUp);
-    if (firstFaceUpIdx === -1) continue;
+    if (firstFaceUpIdx <= 0) continue;
 
-    const revealsFaceDown = firstFaceUpIdx > 0;
-    const freesColumnForKing =
-      !hasEmptyCol && firstFaceUpIdx === 0 && pile[0].rank !== 13 && hasWaitingKing;
+    // Single face-up top card -> Foundation reveals face-down card underneath
+    if (firstFaceUpIdx === pile.length - 1) {
+      if (findPreferredFoundationIndex(pile[firstFaceUpIdx], node.foundations) !== null) {
+        return true;
+      }
+    }
 
-    if (!revealsFaceDown && !freesColumnForKing) continue;
-
-    const bottomMoving = pile[firstFaceUpIdx];
+    // Full face-up run -> another Tableau column reveals face-down card underneath
+    const lead = pile[firstFaceUpIdx];
     for (let targetCol = 0; targetCol < 7; targetCol++) {
       if (targetCol === col) continue;
-      if (canMoveToTableau(bottomMoving, state.tableau[targetCol])) {
+      if (canMoveToTableau(lead, node.tableau[targetCol])) {
         return true;
       }
     }
   }
+  return false;
+}
 
-  // 4. Partial face-up Tableau split that exposes a card immediately playable to Foundation
-  for (let col = 0; col < 7; col++) {
-    const pile = state.tableau[col];
-    for (let cIdx = 1; cIdx < pile.length; cIdx++) {
-      if (!pile[cIdx].faceUp || !pile[cIdx - 1].faceUp) continue;
-      const exposedCard = pile[cIdx - 1];
-      if (findPreferredFoundationIndex(exposedCard, state.foundations) === null) {
-        continue;
-      }
-      const movingLead = pile[cIdx];
-      for (let targetCol = 0; targetCol < 7; targetCol++) {
-        if (targetCol === col) continue;
-        if (canMoveToTableau(movingLead, state.tableau[targetCol])) {
-          return true;
+/**
+ * Checks whether at least one viable line exists using ONLY visible information
+ * (never peeking at face-down cards).
+ *
+ * Uses an O(1) fast path for immediate hidden-card reveals, falling back to a bounded
+ * visible-only BFS (up to 320 unique canonical states). Returns `true` the instant any
+ * reachable line either reveals a face-down card or clears the board, or if the search
+ * budget is reached (guaranteeing zero false positives). Returns `false` early as soon
+ * as all remaining legal moves—including fraught dead-end waste/foundation plays—are
+ * proven to terminate without ever revealing a hidden card or winning.
+ */
+export function hasConstructiveMoves(state: GameState): boolean {
+  if (state.isWon) return false;
+
+  const root: SearchNode = {
+    stock: state.stock,
+    waste: state.waste,
+    foundations: state.foundations,
+    tableau: state.tableau,
+  };
+
+  if (isSearchBoardCleared(root)) return true;
+  if (hasImmediateFaceDownReveal(root)) return true;
+
+  const visited = new Set<string>([canonicalSearchKey(root)]);
+  const queue: SearchNode[] = [root];
+  let head = 0;
+
+  const tryEnqueue = (next: SearchNode): boolean => {
+    if (isSearchBoardCleared(next)) return true;
+    const key = canonicalSearchKey(next);
+    if (visited.has(key)) return false;
+    visited.add(key);
+    queue.push(next);
+    return false;
+  };
+
+  while (head < queue.length) {
+    if (visited.size >= MAX_DEADLOCK_STATES) {
+      // Budget reached without proving deadlock -> conservatively assume alive
+      return true;
+    }
+
+    const cur = queue[head++];
+
+    // 1. Tableau -> Tableau (full face-up run or partial split)
+    for (let col = 0; col < 7; col++) {
+      const pile = cur.tableau[col];
+      if (pile.length === 0) continue;
+      let usedEmptyTarget = false;
+
+      for (let startIdx = 0; startIdx < pile.length; startIdx++) {
+        const lead = pile[startIdx];
+        if (!lead.faceUp) continue;
+
+        const revealsFaceDown = startIdx > 0 && !pile[startIdx - 1].faceUp;
+
+        for (let targetCol = 0; targetCol < 7; targetCol++) {
+          if (targetCol === col) continue;
+          const targetPile = cur.tableau[targetCol];
+          if (!canMoveToTableau(lead, targetPile)) continue;
+
+          // Skip cosmetic base-King -> empty-column shuffle (never unlocks anything)
+          if (startIdx === 0 && targetPile.length === 0) continue;
+          // Multiple empty columns are equivalent under canonical key
+          if (targetPile.length === 0) {
+            if (usedEmptyTarget) continue;
+            usedEmptyTarget = true;
+          }
+
+          if (revealsFaceDown) {
+            return true;
+          }
+
+          const next = cloneSearchNode(cur);
+          const moved = next.tableau[col].splice(startIdx);
+          next.tableau[targetCol].push(...moved);
+          if (tryEnqueue(next)) return true;
         }
       }
     }
-  }
 
-  // 5. Any card reachable by drawing/recycling Stock + Waste
-  if (canAnyCardMoveToBoard(state, reachableWaste)) {
-    return true;
-  }
+    // 2. Tableau top -> Foundation
+    for (let col = 0; col < 7; col++) {
+      const pile = cur.tableau[col];
+      if (pile.length === 0) continue;
+      const top = pile[pile.length - 1];
+      if (!top.faceUp) continue;
+      const fIdx = findPreferredFoundationIndex(top, cur.foundations);
+      if (fIdx === null) continue;
 
-  // 6. Pulling a Foundation card back to Tableau to unlock a constructive consumer
-  if (findConstructiveFoundationPull(state, reachableWaste, hasWaitingKing)) {
-    return true;
+      if (pile.length >= 2 && !pile[pile.length - 2].faceUp) {
+        return true;
+      }
+
+      const next = cloneSearchNode(cur);
+      const popped = next.tableau[col].pop()!;
+      next.foundations[fIdx].push(popped);
+      if (tryEnqueue(next)) return true;
+    }
+
+    // 3. Waste top -> Foundation and Tableau
+    if (cur.waste.length > 0) {
+      const topWaste = cur.waste[cur.waste.length - 1];
+
+      const fIdx = findPreferredFoundationIndex(topWaste, cur.foundations);
+      if (fIdx !== null) {
+        const next = cloneSearchNode(cur);
+        next.foundations[fIdx].push(next.waste.pop()!);
+        if (tryEnqueue(next)) return true;
+      }
+
+      let usedEmptyTarget = false;
+      for (let targetCol = 0; targetCol < 7; targetCol++) {
+        const targetPile = cur.tableau[targetCol];
+        if (!canMoveToTableau(topWaste, targetPile)) continue;
+        if (targetPile.length === 0) {
+          if (usedEmptyTarget) continue;
+          usedEmptyTarget = true;
+        }
+        const next = cloneSearchNode(cur);
+        next.tableau[targetCol].push(next.waste.pop()!);
+        if (tryEnqueue(next)) return true;
+      }
+    }
+
+    // 4. Stock draw or Waste recycle (exact Draw 1 / Draw 3 parity)
+    if (cur.stock.length > 0 || cur.waste.length > 0) {
+      const next = cloneSearchNode(cur);
+      if (next.stock.length > 0) {
+        const count = Math.min(state.drawMode, next.stock.length);
+        for (let i = 0; i < count; i++) {
+          const c = next.stock.pop()!;
+          c.faceUp = true;
+          next.waste.push(c);
+        }
+      } else {
+        while (next.waste.length > 0) {
+          const c = next.waste.pop()!;
+          c.faceUp = false;
+          next.stock.push(c);
+        }
+      }
+      if (tryEnqueue(next)) return true;
+    }
+
+    // 5. Foundation -> Tableau pull (only rank >= 3 can ever host a lower-rank consumer)
+    for (let f = 0; f < 4; f++) {
+      const fPile = cur.foundations[f];
+      if (fPile.length === 0) continue;
+      const top = fPile[fPile.length - 1];
+      if (top.rank <= 2) continue;
+
+      let usedEmptyTarget = false;
+      for (let targetCol = 0; targetCol < 7; targetCol++) {
+        const targetPile = cur.tableau[targetCol];
+        if (!canMoveToTableau(top, targetPile)) continue;
+        if (targetPile.length === 0) {
+          if (usedEmptyTarget) continue;
+          usedEmptyTarget = true;
+        }
+        const next = cloneSearchNode(cur);
+        next.tableau[targetCol].push(next.foundations[f].pop()!);
+        if (tryEnqueue(next)) return true;
+      }
+    }
   }
 
   return false;
@@ -607,6 +782,7 @@ export function findHint(
   prettyStack: boolean = false
 ): HintSuggestion | null {
   if (state.isWon) return null;
+  if (!hasConstructiveMoves(state)) return null;
 
   // 1. Top of Waste -> Foundation
   if (state.waste.length > 0) {

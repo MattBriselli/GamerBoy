@@ -9,6 +9,8 @@ export interface BoardMetrics {
   sectionGap: number;
   tableauTop: number;
   availableTableauHeight: number;
+  wasteGap: number;
+  wasteBaseX: number;
   wasteFanStep: number;
   slotRadius: number;
   leftHanded: boolean;
@@ -45,12 +47,22 @@ export function computeBoardMetrics(
     cardHeight,
     height - tableauTop - 10
   );
-  const wasteFanStep = Math.round(cardWidth * 0.34);
+  const wasteFanStep = Math.round(cardWidth * 0.28);
+  // Center the 3-card Draw-3 waste fan cleanly inside the 2-column span between Stock and
+  // Foundations so Stock and the active Waste card have generous separation (~18-26px) to
+  // prevent fat-fingering Stock when tapping Waste.
+  const wasteSpan = cardWidth * 2 + colGap * 3;
+  const maxWasteFanWidth = cardWidth + wasteFanStep * 2;
+  const wasteGap = Math.max(colGap, Math.floor((wasteSpan - maxWasteFanWidth) / 2));
   const slotRadius = Math.max(6, Math.round(cardWidth * 0.12));
   const colX = (col: number) => col * (cardWidth + colGap);
   const stockCol = leftHanded ? 6 : 0;
   const wasteCol = leftHanded ? 5 : 1;
   const wasteFanDir: 1 | -1 = leftHanded ? -1 : 1;
+  const stockX = colX(stockCol);
+  const wasteBaseX = leftHanded
+    ? stockX - wasteGap - cardWidth
+    : stockX + cardWidth + wasteGap;
   const foundationCol = (fIdx: number) => (leftHanded ? fIdx : 3 + fIdx);
 
   return {
@@ -62,6 +74,8 @@ export function computeBoardMetrics(
     sectionGap,
     tableauTop,
     availableTableauHeight,
+    wasteGap,
+    wasteBaseX,
     wasteFanStep,
     slotRadius,
     leftHanded,
@@ -147,7 +161,7 @@ export function computeAllCardPoses(
   state.waste.forEach((card, idx) => {
     const fanSlot = idx < firstVisibleIdx ? 0 : idx - firstVisibleIdx;
     poses.set(card.id, {
-      x: m.colX(m.wasteCol) + fanSlot * m.wasteFanStep * m.wasteFanDir,
+      x: m.wasteBaseX + fanSlot * m.wasteFanStep * m.wasteFanDir,
       y: m.topPadding,
       faceUp: card.faceUp,
       zone: 'waste',

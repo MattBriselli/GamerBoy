@@ -114,20 +114,25 @@ function hitTestBoard(
 ): HitResult {
   // 1. Top row: Stock, Waste, Foundations
   if (by >= m.topPadding - 8 && by <= m.topPadding + m.cardHeight + 8) {
-    // Stock slot
+    // Stock slot — expand generously on outer edge, keep inner edge tight so taps aimed
+    // at the adjacent Waste card never fat-finger Stock.
     const stockX = m.colX(m.stockCol);
-    if (bx >= stockX - 6 && bx <= stockX + m.cardWidth + 6) {
+    const stockLeftPad = m.leftHanded ? 1 : 6;
+    const stockRightPad = m.leftHanded ? 6 : 1;
+    if (bx >= stockX - stockLeftPad && bx <= stockX + m.cardWidth + stockRightPad) {
       return { type: 'stock' };
     }
 
-    // Top Waste card
+    // Top Waste card — tight on the side facing Stock, generous on the side facing Foundations
     if (game.waste.length > 0) {
       const topWaste = game.waste[game.waste.length - 1];
       const wPose = poses.get(topWaste.id);
+      const wasteLeftPad = m.leftHanded ? 4 : 2;
+      const wasteRightPad = m.leftHanded ? 2 : 4;
       if (
         wPose &&
-        bx >= wPose.x - 4 &&
-        bx <= wPose.x + m.cardWidth + 4
+        bx >= wPose.x - wasteLeftPad &&
+        bx <= wPose.x + m.cardWidth + wasteRightPad
       ) {
         return {
           type: 'card',
@@ -829,7 +834,7 @@ export const GameBoard = memo(function GameBoard({
               style={[
                 styles.slotBase,
                 {
-                  left: metrics.colX(metrics.wasteCol),
+                  left: metrics.wasteBaseX,
                   top: metrics.topPadding,
                   width: metrics.cardWidth,
                   height: metrics.cardHeight,

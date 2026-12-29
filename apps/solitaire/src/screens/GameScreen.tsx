@@ -843,7 +843,7 @@ export function GameScreen({
     const message = [
       `🃏 GamerBoy Solitaire — ${label} (Draw ${game.drawMode})`,
       `🏆 Score: ${game.score} • ⏱ ${formatDuration(liveSeconds)} • ${game.moves} moves`,
-      `Can you beat my time on Deal #${game.seed}? Enter it in Friend's Deal!`,
+      `Can you beat my time on Deal #${game.seed}? Enter it under Play a Friend's Deal!`,
       APP_STORE_URL,
     ].join('\n');
 
@@ -1129,16 +1129,16 @@ export function GameScreen({
                 </Text>
               </Pressable>
 
-              {/* Friend's Deal — play the exact same board by Deal # */}
+              {/* Play a Friend's Deal — play the exact same board by Deal # */}
               <View style={styles.seedSection}>
                 <Text style={[styles.seedSectionLabel, { color: theme.textMuted }]}>
-                  Friend&apos;s Deal
+                  Play a Friend&apos;s Deal
                 </Text>
                 <View style={styles.seedRow}>
                   <TextInput
                     value={seedInput}
                     onChangeText={(t) => setSeedInput(t.replace(/[^0-9]/g, '').slice(0, 9))}
-                    placeholder="Enter Friend's Deal # (e.g. 10027)"
+                    placeholder="Enter Deal # (e.g. 10027)"
                     placeholderTextColor={theme.textMuted}
                     keyboardType="numbers-and-punctuation"
                     returnKeyType="go"
@@ -1387,7 +1387,7 @@ export function GameScreen({
               <Text style={[styles.sheetOptionText, { color: theme.accent }]}>
                 {shareFeedback
                   ? '✓ Result Copied to Clipboard!'
-                  : `↗ Share Friend's Deal #${game.seed}`}
+                  : `↗ Share Deal #${game.seed}`}
               </Text>
             </Pressable>
 

@@ -75,7 +75,7 @@ export function BoardOverlayControls({
         >
           <View style={styles.noMovesHeader}>
             <Text style={[styles.noMovesTitle, { color: theme.textPrimary }]}>
-              No Moves Left
+              No Winning Moves Left
             </Text>
             {onDismissNoMoves && (
               <Pressable
