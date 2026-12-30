@@ -12,14 +12,18 @@ import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import {
   ChampionBadgeId,
+  evaluatePersonalRecords,
   FeedbackModal,
   flushPendingFeedback,
   flushPendingGamerBoyTelemetry,
   flushPendingHandleSync,
   flushPendingLeaderboardScores,
+  formatDurationImprovement,
   formatLocalDate,
+  formatRecordDuration,
   type GamerBoyTelemetryEvent,
   loadOrCreatePlayerIdentity,
+  type PersonalRecordHit,
   PlayerIdentity,
   randomSeed,
   rerollPlayerHandle,
@@ -129,7 +133,7 @@ export default function App() {
   const [reviewPromptVisible, setReviewPromptVisible] = useState(false);
   const [hasPendingModal, setHasPendingModal] = useState(false);
   const [newlyUnlockedBadges, setNewlyUnlockedBadges] = useState<AchievementDef[]>([]);
-  const [lastWinWasHighScore, setLastWinWasHighScore] = useState(false);
+  const [lastWinRecords, setLastWinRecords] = useState<PersonalRecordHit[]>([]);
   const [lastWinRank, setLastWinRank] = useState<{
     dailyRank: number;
     dailyTotal: number;
@@ -594,7 +598,7 @@ export default function App() {
 
       dealSeqRef.current += 1;
       setNewlyUnlockedBadges([]);
-      setLastWinWasHighScore(false);
+      setLastWinRecords([]);
       setLastWinRank(null);
       activeGameRef.current = freshGame;
       setActiveGame(freshGame);
@@ -647,17 +651,81 @@ export default function App() {
       const epochAtWin = statsEpochRef.current;
       const dealSeqAtWin = dealSeqRef.current;
       const prev = statsRef.current;
-      const beatHighScore = finalGame.score > prev.highScore && finalGame.score > 0;
-      setLastWinWasHighScore(beatHighScore);
+      const winDate = formatLocalDate();
 
       const nextGamesWon = prev.gamesWon + 1;
       const newStreak = prev.currentStreak + 1;
+
+      const recordsBroken = evaluatePersonalRecords([
+        {
+          key: 'score',
+          label: 'High Score',
+          shortLabel: 'NEW BEST',
+          icon: '★',
+          direction: 'higher',
+          previousBest: prev.highScore > 0 ? prev.highScore : null,
+          currentValue: finalGame.score,
+          minValid: 1,
+          formatValue: (n) => String(n),
+          formatDelta: (d) => `+${d} pts`,
+        },
+        {
+          key: 'time',
+          label: 'Fastest Time',
+          shortLabel: 'FASTEST',
+          icon: '⚡',
+          direction: 'lower',
+          previousBest: prev.bestTimeSeconds,
+          currentValue: finalGame.elapsedSeconds,
+          minValid: 0,
+          formatValue: formatRecordDuration,
+          formatDelta: formatDurationImprovement,
+        },
+        {
+          key: 'moves',
+          label: 'Fewest Moves',
+          shortLabel: 'FEWEST',
+          icon: '🎯',
+          direction: 'lower',
+          previousBest: prev.fewestMoves,
+          currentValue: finalGame.moves,
+          minValid: 1,
+          formatValue: (n) => `${n} moves`,
+          formatDelta: (d) => `${d} fewer`,
+        },
+        {
+          key: 'streak',
+          label: 'Best Streak',
+          shortLabel: 'RECORD',
+          icon: '🔥',
+          direction: 'higher',
+          previousBest: prev.bestStreak,
+          currentValue: newStreak,
+          minValid: 2,
+          formatValue: (n) => `${n} in a row`,
+          formatDelta: () => `${newStreak} in a row`,
+        },
+      ]);
+      setLastWinRecords(recordsBroken);
+
+      const brokenSet = new Set(recordsBroken.map((r) => r.key));
       const completedDailyDates =
         finalGame.dealType === 'daily' &&
         finalGame.dailyDate &&
         !prev.completedDailyDates.includes(finalGame.dailyDate)
           ? [...prev.completedDailyDates, finalGame.dailyDate].sort()
           : prev.completedDailyDates;
+
+      const recentWinEntry = {
+        date: winDate,
+        score: finalGame.score,
+        timeSeconds: finalGame.elapsedSeconds,
+        moves: finalGame.moves,
+        drawMode: finalGame.drawMode,
+        dealType: finalGame.dealType,
+        seed: finalGame.seed,
+        recordsBroken: recordsBroken.map((r) => r.key),
+      };
 
       const candidate: PlayerStats = {
         ...prev,
@@ -676,6 +744,15 @@ export default function App() {
           prev.fewestMoves === null
             ? finalGame.moves
             : Math.min(prev.fewestMoves, finalGame.moves),
+        highScoreDate: brokenSet.has('score') ? winDate : (prev.highScoreDate ?? null),
+        bestTimeDate: brokenSet.has('time') ? winDate : (prev.bestTimeDate ?? null),
+        fewestMovesDate: brokenSet.has('moves') ? winDate : (prev.fewestMovesDate ?? null),
+        bestStreakDate: brokenSet.has('streak') ? winDate : (prev.bestStreakDate ?? null),
+        trackedWinsCount: (prev.trackedWinsCount ?? 0) + 1,
+        totalWinScore: (prev.totalWinScore ?? 0) + Math.max(0, finalGame.score),
+        totalWinSeconds: (prev.totalWinSeconds ?? 0) + Math.max(0, finalGame.elapsedSeconds),
+        totalWinMoves: (prev.totalWinMoves ?? 0) + Math.max(0, finalGame.moves),
+        recentWins: [recentWinEntry, ...(prev.recentWins ?? [])].slice(0, 8),
         completedDailyDates,
       };
 
@@ -753,7 +830,7 @@ export default function App() {
     statsEpochRef.current += 1;
     dealSeqRef.current += 1;
     setNewlyUnlockedBadges([]);
-    setLastWinWasHighScore(false);
+    setLastWinRecords([]);
     setLastWinRank(null);
     const prev = statsRef.current;
     const hasInProgressDeal = Boolean(
@@ -883,7 +960,13 @@ export default function App() {
           victoryCascadeEnabled={settings.victoryCascadeEnabled ?? true}
           showTimerAndScore={settings.showTimerAndScore ?? true}
           leftHanded={settings.leftHanded ?? false}
-          isNewHighScore={lastWinWasHighScore}
+          personalRecords={lastWinRecords}
+          allTimeBests={{
+            highScore: stats.highScore,
+            bestTimeSeconds: stats.bestTimeSeconds,
+            fewestMoves: stats.fewestMoves,
+            bestStreak: stats.bestStreak,
+          }}
           newlyUnlockedBadges={newlyUnlockedBadges}
           lastWinRank={lastWinRank}
           nextMissedDailyDate={nextMissedDailyDate}
@@ -964,6 +1047,7 @@ export default function App() {
         theme={theme}
         settings={settings}
         stats={stats}
+        todayStr={todayStr}
         identity={identity}
         appVersion={RESOLVED_APP_VERSION}
         onClose={() => {

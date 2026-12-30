@@ -12,6 +12,7 @@
     "./storage": "./src/storage.ts",
     "./soundEngine": "./src/soundEngine.ts",
     "./storeReview": "./src/storeReview.ts",
-    "./dailyReminder": "./src/dailyReminder.ts"
+    "./dailyReminder": "./src/dailyReminder.ts",
+    "./records": "./src/records.ts"
   }
 }

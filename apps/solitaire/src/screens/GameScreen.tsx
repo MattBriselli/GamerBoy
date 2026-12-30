@@ -16,6 +16,9 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   AppTheme,
+  formatPersonalRecordsShareLine,
+  type PersonalRecordHit,
+  PersonalRecordPills,
   trackFeatureEvent,
   triggerLightHaptic,
   triggerMediumHaptic,
@@ -61,7 +64,13 @@ export interface GameScreenProps {
   victoryCascadeEnabled?: boolean;
   showTimerAndScore?: boolean;
   leftHanded?: boolean;
-  isNewHighScore?: boolean;
+  personalRecords?: PersonalRecordHit[];
+  allTimeBests?: {
+    highScore: number;
+    bestTimeSeconds: number | null;
+    fewestMoves: number | null;
+    bestStreak: number;
+  };
   newlyUnlockedBadges?: AchievementDef[];
   lastWinRank?: { dailyRank: number; dailyTotal: number } | null;
   nextMissedDailyDate?: string | null;
@@ -95,7 +104,8 @@ export function GameScreen({
   victoryCascadeEnabled = true,
   showTimerAndScore = true,
   leftHanded = false,
-  isNewHighScore = false,
+  personalRecords = [],
+  allTimeBests,
   newlyUnlockedBadges = [],
   lastWinRank = null,
   nextMissedDailyDate = null,
@@ -840,9 +850,11 @@ export function GameScreen({
       game.dealType === 'daily' && game.dailyDate
         ? `Daily Challenge ${game.dailyDate}`
         : `Deal #${game.seed}`;
+    const recordLine = formatPersonalRecordsShareLine(personalRecords);
     const message = [
       `🃏 GamerBoy Solitaire — ${label} (Draw ${game.drawMode})`,
       `🏆 Score: ${game.score} • ⏱ ${formatDuration(liveSeconds)} • ${game.moves} moves`,
+      ...(recordLine ? [recordLine] : []),
       `Can you beat my time on Deal #${game.seed}? Enter it under Play a Friend's Deal!`,
       APP_STORE_URL,
     ].join('\n');
@@ -1226,15 +1238,7 @@ export function GameScreen({
             <Text style={[styles.victoryTitle, { color: theme.textPrimary }]}>
               {game.dealType === 'daily' ? 'Daily Crown Earned!' : 'You Won!'}
             </Text>
-            {isNewHighScore && (
-              <View
-                style={[styles.highScorePill, { backgroundColor: theme.accentSoft }]}
-              >
-                <Text style={[styles.highScoreText, { color: theme.accent }]}>
-                  ★ NEW HIGH SCORE
-                </Text>
-              </View>
-            )}
+            <PersonalRecordPills records={personalRecords} theme={theme} />
 
             {lastWinRank && (
               <Pressable
@@ -1278,37 +1282,119 @@ export function GameScreen({
               </View>
             )}
 
-            <View
-              style={[
-                styles.victoryStatsRow,
-                { backgroundColor: theme.surface, borderColor: theme.surfaceBorder },
-              ]}
-            >
-              <View style={styles.victoryStatCol}>
-                <Text style={[styles.victoryStatLabel, { color: theme.textMuted }]}>
-                  SCORE
-                </Text>
-                <Text style={[styles.victoryStatVal, { color: theme.textPrimary }]}>
-                  {game.score}
-                </Text>
-              </View>
-              <View style={styles.victoryStatCol}>
-                <Text style={[styles.victoryStatLabel, { color: theme.textMuted }]}>
-                  TIME
-                </Text>
-                <Text style={[styles.victoryStatVal, { color: theme.textPrimary }]}>
-                  {formatDuration(liveSeconds)}
-                </Text>
-              </View>
-              <View style={styles.victoryStatCol}>
-                <Text style={[styles.victoryStatLabel, { color: theme.textMuted }]}>
-                  MOVES
-                </Text>
-                <Text style={[styles.victoryStatVal, { color: theme.textPrimary }]}>
-                  {game.moves}
-                </Text>
-              </View>
-            </View>
+            {(() => {
+              const recordMap = new Map(personalRecords.map((r) => [r.key, r]));
+              const scoreRec = recordMap.get('score');
+              const timeRec = recordMap.get('time');
+              const movesRec = recordMap.get('moves');
+              const statCards = [
+                {
+                  key: 'score',
+                  label: 'SCORE',
+                  value: String(game.score),
+                  rec: scoreRec,
+                  bestSub:
+                    allTimeBests && allTimeBests.highScore > 0
+                      ? `Best ${allTimeBests.highScore}`
+                      : null,
+                },
+                {
+                  key: 'time',
+                  label: 'TIME',
+                  value: formatDuration(liveSeconds),
+                  rec: timeRec,
+                  bestSub:
+                    allTimeBests && allTimeBests.bestTimeSeconds !== null
+                      ? `Best ${formatDuration(allTimeBests.bestTimeSeconds)}`
+                      : null,
+                },
+                {
+                  key: 'moves',
+                  label: 'MOVES',
+                  value: String(game.moves),
+                  rec: movesRec,
+                  bestSub:
+                    allTimeBests && allTimeBests.fewestMoves !== null
+                      ? `Best ${allTimeBests.fewestMoves}`
+                      : null,
+                },
+              ];
+              return (
+                <View style={styles.victoryStatsRow}>
+                  {statCards.map((item) => {
+                    const isRecord = Boolean(item.rec);
+                    const subText = item.rec
+                      ? item.rec.deltaLabel ?? 'All-time best'
+                      : item.bestSub;
+                    return (
+                      <View
+                        key={item.key}
+                        style={[
+                          styles.victoryStatCard,
+                          {
+                            backgroundColor: isRecord
+                              ? theme.accentSoft
+                              : theme.surface,
+                            borderColor: isRecord
+                              ? theme.accent
+                              : theme.surfaceBorder,
+                          },
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.victoryStatLabel,
+                            { color: isRecord ? theme.accent : theme.textMuted },
+                          ]}
+                        >
+                          {item.label}
+                        </Text>
+                        <Text
+                          style={[
+                            styles.victoryStatVal,
+                            { color: theme.textPrimary },
+                          ]}
+                          numberOfLines={1}
+                          adjustsFontSizeToFit
+                        >
+                          {item.value}
+                        </Text>
+                        {isRecord && item.rec && (
+                          <Text
+                            style={[
+                              styles.victoryRecordTag,
+                              { color: theme.accent },
+                            ]}
+                            numberOfLines={1}
+                            adjustsFontSizeToFit
+                            minimumFontScale={0.8}
+                          >
+                            {item.rec.icon} {item.rec.shortLabel}
+                          </Text>
+                        )}
+                        {subText && (
+                          <Text
+                            style={[
+                              styles.victoryStatSub,
+                              {
+                                color: isRecord
+                                  ? theme.textSecondary
+                                  : theme.textMuted,
+                              },
+                            ]}
+                            numberOfLines={1}
+                            adjustsFontSizeToFit
+                            minimumFontScale={0.8}
+                          >
+                            {subText}
+                          </Text>
+                        )}
+                      </View>
+                    );
+                  })}
+                </View>
+              );
+            })()}
 
             {game.dealType === 'daily' &&
               nextMissedDailyDate &&
@@ -1583,14 +1669,17 @@ const styles = StyleSheet.create({
   victoryStatsRow: {
     width: '100%',
     flexDirection: 'row',
-    justifyContent: 'space-around',
-    paddingVertical: 14,
-    borderRadius: 14,
-    borderWidth: 1,
+    gap: 8,
     marginVertical: 6,
   },
-  victoryStatCol: {
+  victoryStatCard: {
+    flex: 1,
     alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 11,
+    paddingHorizontal: 6,
+    borderRadius: 14,
+    borderWidth: 1,
   },
   victoryStatLabel: {
     fontSize: 10,
@@ -1600,6 +1689,18 @@ const styles = StyleSheet.create({
   victoryStatVal: {
     fontSize: 18,
     fontWeight: '900',
+    marginTop: 2,
+    fontVariant: ['tabular-nums'],
+  },
+  victoryRecordTag: {
+    fontSize: 9,
+    fontWeight: '900',
+    letterSpacing: 0.4,
+    marginTop: 3,
+  },
+  victoryStatSub: {
+    fontSize: 10,
+    fontWeight: '600',
     marginTop: 2,
     fontVariant: ['tabular-nums'],
   },

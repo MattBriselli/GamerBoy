@@ -13,3 +13,5 @@ export * from './soundEngine';
 export * from './storeReview';
 export * from './ReviewPromptModal';
 export * from './dailyReminder';
+export * from './records';
+export * from './PersonalRecordPills';

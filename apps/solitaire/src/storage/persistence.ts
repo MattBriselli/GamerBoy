@@ -6,7 +6,7 @@ import {
   saveJson,
   ThemeId,
 } from '@gamerboy/core';
-import { DrawMode, GameState } from '../engine/types';
+import { DealType, DrawMode, GameState } from '../engine/types';
 
 const KEYS = {
   SETTINGS: '@gamerboy_solitaire_settings_v1',
@@ -30,6 +30,17 @@ export interface UserSettings {
   fourColorDeck: boolean;
 }
 
+export interface RecentWinEntry {
+  date: string;
+  score: number;
+  timeSeconds: number;
+  moves: number;
+  drawMode: DrawMode;
+  dealType: DealType;
+  seed: number;
+  recordsBroken?: string[];
+}
+
 export interface PlayerStats {
   gamesStarted: number;
   gamesWon: number;
@@ -39,6 +50,15 @@ export interface PlayerStats {
   highScore: number;
   bestTimeSeconds: number | null;
   fewestMoves: number | null;
+  highScoreDate: string | null;
+  bestTimeDate: string | null;
+  fewestMovesDate: string | null;
+  bestStreakDate: string | null;
+  trackedWinsCount: number;
+  totalWinScore: number;
+  totalWinSeconds: number;
+  totalWinMoves: number;
+  recentWins: RecentWinEntry[];
   completedDailyDates: string[];
   recentSeeds: number[];
   unlockedAchievements: string[];
@@ -72,6 +92,15 @@ export const DEFAULT_STATS: PlayerStats = {
   highScore: 0,
   bestTimeSeconds: null,
   fewestMoves: null,
+  highScoreDate: null,
+  bestTimeDate: null,
+  fewestMovesDate: null,
+  bestStreakDate: null,
+  trackedWinsCount: 0,
+  totalWinScore: 0,
+  totalWinSeconds: 0,
+  totalWinMoves: 0,
+  recentWins: [],
   completedDailyDates: [],
   recentSeeds: [],
   unlockedAchievements: [],

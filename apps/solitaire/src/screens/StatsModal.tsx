@@ -15,6 +15,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   AppTheme,
   CHAMPION_BADGES,
+  formatLocalDate,
+  formatShortRecordDate,
   openStoreReviewPage,
   PlayerIdentity,
   trackFeatureEvent,
@@ -25,6 +27,7 @@ import {
 } from '@gamerboy/monetization';
 import { formatDuration } from '../components/TopHud';
 import { ACHIEVEMENTS } from '../engine/achievements';
+import { computeDailyChallengeStreak } from '../engine/dailyStats';
 import { DrawMode } from '../engine/types';
 import { PlayerStats, UserSettings } from '../storage/persistence';
 
@@ -37,6 +40,7 @@ export interface StatsModalProps {
   theme: AppTheme;
   settings: UserSettings;
   stats: PlayerStats;
+  todayStr?: string;
   identity: PlayerIdentity | null;
   appVersion?: string;
   onClose: () => void;
@@ -57,6 +61,7 @@ export function StatsModal({
   theme,
   settings,
   stats,
+  todayStr,
   identity,
   appVersion = '1.0.0',
   onClose,
@@ -85,6 +90,26 @@ export function StatsModal({
     stats.gamesStarted > 0
       ? `${Math.round((stats.gamesWon / stats.gamesStarted) * 100)}%`
       : '—';
+  const draw3Wins = stats.draw3Wins ?? 0;
+  const draw1Wins = Math.max(0, stats.gamesWon - draw3Wins);
+  const dailyStreak = computeDailyChallengeStreak(
+    stats.completedDailyDates ?? [],
+    todayStr ?? formatLocalDate()
+  );
+  const trackedWins = stats.trackedWinsCount ?? 0;
+  const avgScore =
+    trackedWins > 0 ? Math.round((stats.totalWinScore ?? 0) / trackedWins) : null;
+  const avgTimeSeconds =
+    trackedWins > 0
+      ? Math.round((stats.totalWinSeconds ?? 0) / trackedWins)
+      : null;
+  const avgMoves =
+    trackedWins > 0 ? Math.round((stats.totalWinMoves ?? 0) / trackedWins) : null;
+  const recentWins = (stats.recentWins ?? []).slice(0, 5);
+  const highScoreDate = formatShortRecordDate(stats.highScoreDate);
+  const bestTimeDate = formatShortRecordDate(stats.bestTimeDate);
+  const fewestMovesDate = formatShortRecordDate(stats.fewestMovesDate);
+  const bestStreakDate = formatShortRecordDate(stats.bestStreakDate);
   const unlockedSet = new Set(stats.unlockedAchievements ?? []);
   const championSet = new Set(stats.championBadges ?? []);
 
@@ -300,9 +325,86 @@ export function StatsModal({
                   </>
                 )}
 
-                {/* Lifetime Statistics Grid */}
+                {/* All-Time Personal Bests */}
                 <Text style={[styles.sectionHeader, { color: theme.accent }]}>
-                  LIFETIME PERFORMANCE
+                  ALL-TIME RECORDS
+                </Text>
+                <View style={styles.statsGrid}>
+                  <StatTile
+                    icon="★"
+                    label="High Score"
+                    value={stats.highScore > 0 ? String(stats.highScore) : '—'}
+                    sub={
+                      stats.highScore > 0
+                        ? highScoreDate
+                          ? `Record • ${highScoreDate}`
+                          : 'All-time best'
+                        : 'Win a deal to set'
+                    }
+                    highlighted={stats.highScore > 0}
+                    theme={theme}
+                  />
+                  <StatTile
+                    icon="⚡"
+                    label="Fastest Win"
+                    value={
+                      stats.bestTimeSeconds !== null
+                        ? formatDuration(stats.bestTimeSeconds)
+                        : '—'
+                    }
+                    sub={
+                      stats.bestTimeSeconds !== null
+                        ? bestTimeDate
+                          ? `Min time • ${bestTimeDate}`
+                          : 'All-time min time'
+                        : 'No wins yet'
+                    }
+                    highlighted={stats.bestTimeSeconds !== null}
+                    theme={theme}
+                  />
+                  <StatTile
+                    icon="🎯"
+                    label="Fewest Moves"
+                    value={
+                      stats.fewestMoves !== null ? String(stats.fewestMoves) : '—'
+                    }
+                    sub={
+                      stats.fewestMoves !== null
+                        ? fewestMovesDate
+                          ? `Min moves • ${fewestMovesDate}`
+                          : 'All-time min moves'
+                        : 'No wins yet'
+                    }
+                    highlighted={stats.fewestMoves !== null}
+                    theme={theme}
+                  />
+                  <StatTile
+                    icon="🔥"
+                    label="Best Streak"
+                    value={stats.bestStreak > 0 ? String(stats.bestStreak) : '—'}
+                    sub={
+                      stats.bestStreak > 0
+                        ? stats.currentStreak === stats.bestStreak &&
+                          stats.currentStreak > 0
+                          ? 'Active all-time best!'
+                          : bestStreakDate
+                          ? `Current ${stats.currentStreak} • ${bestStreakDate}`
+                          : `Current streak ${stats.currentStreak}`
+                        : 'No streak yet'
+                    }
+                    highlighted={stats.bestStreak >= 2}
+                    theme={theme}
+                  />
+                </View>
+
+                {/* Lifetime Performance Breakdown */}
+                <Text
+                  style={[
+                    styles.sectionHeader,
+                    { color: theme.accent, marginTop: 22 },
+                  ]}
+                >
+                  LIFETIME STATS
                 </Text>
                 <View style={styles.statsGrid}>
                   <StatTile
@@ -314,30 +416,236 @@ export function StatsModal({
                   <StatTile
                     label="Win Rate"
                     value={winRate}
-                    sub={`Streak ${stats.currentStreak}`}
+                    sub={`Current streak ${stats.currentStreak}`}
                     theme={theme}
                   />
                   <StatTile
-                    label="High Score"
-                    value={stats.highScore > 0 ? String(stats.highScore) : '—'}
-                    sub={`Best streak ${stats.bestStreak}`}
-                    theme={theme}
-                  />
-                  <StatTile
-                    label="Fastest Win"
-                    value={
-                      stats.bestTimeSeconds !== null
-                        ? formatDuration(stats.bestTimeSeconds)
-                        : '—'
-                    }
+                    label="Daily Crowns"
+                    value={String(stats.completedDailyDates.length)}
                     sub={
-                      stats.fewestMoves !== null
-                        ? `${stats.fewestMoves} fewest moves`
-                        : 'No wins yet'
+                      dailyStreak.current > 0
+                        ? `${dailyStreak.current}-day streak (best ${dailyStreak.best})`
+                        : dailyStreak.best > 0
+                        ? `Best ${dailyStreak.best}-day streak`
+                        : 'No crowns yet'
+                    }
+                    theme={theme}
+                  />
+                  <StatTile
+                    label="Draw Modes"
+                    value={stats.gamesWon > 0 ? `${draw1Wins} / ${draw3Wins}` : '—'}
+                    sub={
+                      stats.gamesWon > 0
+                        ? 'Draw 1 / Draw 3 wins'
+                        : 'Draw 1 & Draw 3'
                     }
                     theme={theme}
                   />
                 </View>
+
+                {/* Win Averages (tracked from recent & future wins) */}
+                {trackedWins > 0 && (
+                  <>
+                    <View style={styles.sectionHeaderRow}>
+                      <Text
+                        style={[
+                          styles.sectionHeader,
+                          { color: theme.accent, marginBottom: 0 },
+                        ]}
+                      >
+                        WIN AVERAGES
+                      </Text>
+                      <Text
+                        style={[
+                          styles.sectionCounter,
+                          { color: theme.textSecondary },
+                        ]}
+                      >
+                        {trackedWins} tracked {trackedWins === 1 ? 'win' : 'wins'}
+                      </Text>
+                    </View>
+                    <View
+                      style={[
+                        styles.avgStrip,
+                        {
+                          backgroundColor: theme.surface,
+                          borderColor: theme.surfaceBorder,
+                        },
+                      ]}
+                    >
+                      <View style={styles.avgCol}>
+                        <Text
+                          style={[styles.avgLabel, { color: theme.textMuted }]}
+                        >
+                          AVG SCORE
+                        </Text>
+                        <Text
+                          style={[styles.avgVal, { color: theme.textPrimary }]}
+                        >
+                          {avgScore ?? '—'}
+                        </Text>
+                      </View>
+                      <View
+                        style={[
+                          styles.avgDivider,
+                          { backgroundColor: theme.surfaceBorder },
+                        ]}
+                      />
+                      <View style={styles.avgCol}>
+                        <Text
+                          style={[styles.avgLabel, { color: theme.textMuted }]}
+                        >
+                          AVG TIME
+                        </Text>
+                        <Text
+                          style={[styles.avgVal, { color: theme.textPrimary }]}
+                        >
+                          {avgTimeSeconds !== null
+                            ? formatDuration(avgTimeSeconds)
+                            : '—'}
+                        </Text>
+                      </View>
+                      <View
+                        style={[
+                          styles.avgDivider,
+                          { backgroundColor: theme.surfaceBorder },
+                        ]}
+                      />
+                      <View style={styles.avgCol}>
+                        <Text
+                          style={[styles.avgLabel, { color: theme.textMuted }]}
+                        >
+                          AVG MOVES
+                        </Text>
+                        <Text
+                          style={[styles.avgVal, { color: theme.textPrimary }]}
+                        >
+                          {avgMoves ?? '—'}
+                        </Text>
+                      </View>
+                    </View>
+                  </>
+                )}
+
+                {/* Recent Wins History */}
+                {recentWins.length > 0 && (
+                  <>
+                    <View style={styles.sectionHeaderRow}>
+                      <Text
+                        style={[
+                          styles.sectionHeader,
+                          { color: theme.accent, marginBottom: 0 },
+                        ]}
+                      >
+                        RECENT WINS
+                      </Text>
+                      <Text
+                        style={[
+                          styles.sectionCounter,
+                          { color: theme.textSecondary },
+                        ]}
+                      >
+                        Last {recentWins.length}
+                      </Text>
+                    </View>
+                    <View
+                      style={[
+                        styles.settingsCard,
+                        {
+                          backgroundColor: theme.surface,
+                          borderColor: theme.surfaceBorder,
+                        },
+                      ]}
+                    >
+                      {recentWins.map((entry, idx) => {
+                        const dateLabel =
+                          formatShortRecordDate(entry.date) ?? entry.date;
+                        const modeLabel =
+                          entry.dealType === 'daily'
+                            ? `👑 Daily · D${entry.drawMode}`
+                            : `Draw ${entry.drawMode}`;
+                        const brokenKeys = entry.recordsBroken ?? [];
+                        const hasRecord = brokenKeys.length > 0;
+                        const recordIcons = brokenKeys
+                          .map((k) =>
+                            k === 'score'
+                              ? '★'
+                              : k === 'time'
+                              ? '⚡'
+                              : k === 'moves'
+                              ? '🎯'
+                              : k === 'streak'
+                              ? '🔥'
+                              : '★'
+                          )
+                          .join('');
+                        return (
+                          <React.Fragment
+                            key={`${entry.date}-${entry.seed}-${idx}`}
+                          >
+                            {idx > 0 && (
+                              <View
+                                style={[
+                                  styles.divider,
+                                  { backgroundColor: theme.surfaceBorder },
+                                ]}
+                              />
+                            )}
+                            <View style={styles.recentWinRow}>
+                              <View style={{ flex: 1 }}>
+                                <View style={styles.recentWinTop}>
+                                  <Text
+                                    style={[
+                                      styles.recentWinMode,
+                                      { color: theme.textPrimary },
+                                    ]}
+                                  >
+                                    {modeLabel}
+                                  </Text>
+                                  <Text
+                                    style={[
+                                      styles.recentWinDate,
+                                      { color: theme.textMuted },
+                                    ]}
+                                  >
+                                    {dateLabel}
+                                  </Text>
+                                  {hasRecord && (
+                                    <View
+                                      style={[
+                                        styles.pbMiniTag,
+                                        { backgroundColor: theme.accentSoft },
+                                      ]}
+                                    >
+                                      <Text
+                                        style={[
+                                          styles.pbMiniTagText,
+                                          { color: theme.accent },
+                                        ]}
+                                      >
+                                        {recordIcons || '★'} BEST
+                                      </Text>
+                                    </View>
+                                  )}
+                                </View>
+                                <Text
+                                  style={[
+                                    styles.recentWinMetrics,
+                                    { color: theme.textSecondary },
+                                  ]}
+                                >
+                                  {entry.score} pts •{' '}
+                                  {formatDuration(entry.timeSeconds)} •{' '}
+                                  {entry.moves} moves
+                                </Text>
+                              </View>
+                            </View>
+                          </React.Fragment>
+                        );
+                      })}
+                    </View>
+                  </>
+                )}
 
                 {/* Achievements & Win-Streak Badges */}
                 <View style={styles.sectionHeaderRow}>
@@ -986,26 +1294,48 @@ export function StatsModal({
 }
 
 function StatTile({
+  icon,
   label,
   value,
   sub,
+  highlighted = false,
   theme,
 }: {
+  icon?: string;
   label: string;
   value: string;
   sub: string;
+  highlighted?: boolean;
   theme: AppTheme;
 }) {
   return (
     <View
       style={[
         styles.statTile,
-        { backgroundColor: theme.surface, borderColor: theme.surfaceBorder },
+        {
+          backgroundColor: theme.surface,
+          borderColor: highlighted ? theme.accent : theme.surfaceBorder,
+        },
       ]}
     >
-      <Text style={[styles.statLabel, { color: theme.textMuted }]}>{label}</Text>
+      <View style={styles.statLabelRow}>
+        <Text
+          style={[
+            styles.statLabel,
+            { color: highlighted ? theme.accent : theme.textMuted },
+          ]}
+        >
+          {icon ? `${icon} ` : ''}
+          {label}
+        </Text>
+      </View>
       <Text style={[styles.statValue, { color: theme.textPrimary }]}>{value}</Text>
-      <Text style={[styles.statSub, { color: theme.textSecondary }]}>{sub}</Text>
+      <Text
+        style={[styles.statSub, { color: theme.textSecondary }]}
+        numberOfLines={1}
+      >
+        {sub}
+      </Text>
     </View>
   );
 }
@@ -1089,6 +1419,11 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     padding: 14,
   },
+  statLabelRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
   statLabel: {
     fontSize: 11,
     fontWeight: '700',
@@ -1102,6 +1437,68 @@ const styles = StyleSheet.create({
   statSub: {
     fontSize: 11,
     marginTop: 2,
+  },
+  avgStrip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderRadius: 14,
+    borderWidth: 1,
+    paddingVertical: 12,
+    paddingHorizontal: 8,
+  },
+  avgCol: {
+    flex: 1,
+    alignItems: 'center',
+  },
+  avgDivider: {
+    width: StyleSheet.hairlineWidth,
+    height: 28,
+  },
+  avgLabel: {
+    fontSize: 10,
+    fontWeight: '700',
+    letterSpacing: 0.6,
+  },
+  avgVal: {
+    fontSize: 17,
+    fontWeight: '900',
+    marginTop: 2,
+    fontVariant: ['tabular-nums'],
+  },
+  recentWinRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  recentWinTop: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 7,
+  },
+  recentWinMode: {
+    fontSize: 13,
+    fontWeight: '800',
+  },
+  recentWinDate: {
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  pbMiniTag: {
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 999,
+  },
+  pbMiniTagText: {
+    fontSize: 9,
+    fontWeight: '900',
+    letterSpacing: 0.5,
+  },
+  recentWinMetrics: {
+    fontSize: 12,
+    fontWeight: '600',
+    marginTop: 3,
+    fontVariant: ['tabular-nums'],
   },
   sectionHeaderRow: {
     flexDirection: 'row',

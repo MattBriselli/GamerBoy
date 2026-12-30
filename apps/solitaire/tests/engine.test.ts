@@ -42,6 +42,13 @@ import {
   isValidPlayerId,
   isValidStudioHandle,
 } from '../../../packages/core/src/handleGenerator';
+import {
+  evaluatePersonalRecords,
+  formatDurationImprovement,
+  formatPersonalRecordsShareLine,
+  formatRecordDuration,
+  formatShortRecordDate,
+} from '../../../packages/core/src/records';
 
 function expect(condition: boolean, message: string): void {
   if (!condition) {
@@ -918,6 +925,137 @@ runTest('Smart-Tap moves Kings as far left as possible and open-to-open King/Ace
   };
   const fDest = findSmartMoveForLocation(foundationReady, { zone: 'tableau', index: 2, cardIndex: 0 });
   expect(fDest?.zone === 'foundation' && fDest.index === 0, 'lone base King still prefers Foundation when legal');
+});
+
+runTest('Personal Records engine detects all-time highs, min time, min moves, and deltas cleanly', () => {
+  // 1. First-ever win sets first records for score/time/moves, skips streak < 2
+  const firstWin = evaluatePersonalRecords([
+    {
+      key: 'score',
+      label: 'High Score',
+      shortLabel: 'NEW BEST',
+      icon: '★',
+      direction: 'higher',
+      previousBest: null,
+      currentValue: 610,
+      minValid: 1,
+    },
+    {
+      key: 'time',
+      label: 'Fastest Time',
+      shortLabel: 'FASTEST',
+      icon: '⚡',
+      direction: 'lower',
+      previousBest: null,
+      currentValue: 135,
+      minValid: 0,
+      formatValue: formatRecordDuration,
+      formatDelta: formatDurationImprovement,
+    },
+    {
+      key: 'moves',
+      label: 'Fewest Moves',
+      shortLabel: 'FEWEST',
+      icon: '🎯',
+      direction: 'lower',
+      previousBest: null,
+      currentValue: 96,
+      minValid: 1,
+      formatValue: (n) => `${n} moves`,
+      formatDelta: (d) => `${d} fewer`,
+    },
+    {
+      key: 'streak',
+      label: 'Best Streak',
+      shortLabel: 'RECORD',
+      icon: '🔥',
+      direction: 'higher',
+      previousBest: 0,
+      currentValue: 1,
+      minValid: 2,
+    },
+  ]);
+  expect(firstWin.length === 3, `first win sets 3 records (got ${firstWin.length})`);
+  expect(firstWin.every((r) => r.isFirstRecord && r.deltaLabel === null), 'first win records have isFirstRecord=true');
+  expect(
+    formatPersonalRecordsShareLine(firstWin) === '★ Set my first all-time personal bests!',
+    'first win share line uses clean summary'
+  );
+
+  // 2. Subsequent win beats min time, min moves, and streak, but NOT high score
+  const secondWin = evaluatePersonalRecords([
+    {
+      key: 'score',
+      label: 'High Score',
+      shortLabel: 'NEW BEST',
+      icon: '★',
+      direction: 'higher',
+      previousBest: 610,
+      currentValue: 590,
+      minValid: 1,
+      formatDelta: (d) => `+${d} pts`,
+    },
+    {
+      key: 'time',
+      label: 'Fastest Time',
+      shortLabel: 'FASTEST',
+      icon: '⚡',
+      direction: 'lower',
+      previousBest: 135,
+      currentValue: 112,
+      minValid: 0,
+      formatValue: formatRecordDuration,
+      formatDelta: formatDurationImprovement,
+    },
+    {
+      key: 'moves',
+      label: 'Fewest Moves',
+      shortLabel: 'FEWEST',
+      icon: '🎯',
+      direction: 'lower',
+      previousBest: 96,
+      currentValue: 88,
+      minValid: 1,
+      formatValue: (n) => `${n} moves`,
+      formatDelta: (d) => `${d} fewer`,
+    },
+    {
+      key: 'streak',
+      label: 'Best Streak',
+      shortLabel: 'RECORD',
+      icon: '🔥',
+      direction: 'higher',
+      previousBest: 1,
+      currentValue: 2,
+      minValid: 2,
+      formatValue: (n) => `${n} in a row`,
+      formatDelta: () => '2 in a row',
+    },
+  ]);
+  expect(secondWin.map((r) => r.key).join(',') === 'time,moves,streak', `expected time,moves,streak (got ${secondWin.map((r) => r.key).join(',')})`);
+  expect(secondWin[0].deltaLabel === '23s faster' && !secondWin[0].isFirstRecord, 'fastest time delta formatted');
+  expect(secondWin[1].deltaLabel === '8 fewer' && secondWin[1].improvement === 8, 'fewest moves delta formatted');
+  expect(secondWin[2].deltaLabel === '2 in a row' && !secondWin[2].isFirstRecord, 'best streak beats prior 1-win streak');
+  expect(
+    formatPersonalRecordsShareLine(secondWin) ===
+      '★ New All-Time Best: Fastest Time (01:52), Fewest Moves (88 moves), Best Streak (2 in a row)',
+    'beaten records share line lists all broken records'
+  );
+
+  // 3. Ties do NOT trigger false new records
+  const tieWin = evaluatePersonalRecords([
+    { key: 'score', label: 'High Score', icon: '★', direction: 'higher', previousBest: 610, currentValue: 610, minValid: 1 },
+    { key: 'time', label: 'Fastest Time', icon: '⚡', direction: 'lower', previousBest: 112, currentValue: 112, minValid: 0 },
+    { key: 'moves', label: 'Fewest Moves', icon: '🎯', direction: 'lower', previousBest: 88, currentValue: 88, minValid: 1 },
+  ]);
+  expect(tieWin.length === 0, 'tied metrics do not trigger false new records');
+  expect(formatPersonalRecordsShareLine(tieWin) === null, 'empty records produce null share line');
+
+  // 4. Formatting helpers
+  expect(formatDurationImprovement(75) === '1m 15s faster', 'formats >=60s improvement cleanly');
+  expect(formatDurationImprovement(60) === '1m faster', 'formats exact minute improvement cleanly');
+  expect(formatShortRecordDate('2026-12-29') === 'Dec 29', 'formats YYYY-MM-DD as Dec 29');
+  expect(formatShortRecordDate('bad-date') === null, 'rejects malformed dates');
 });
 
 // Execute all tests

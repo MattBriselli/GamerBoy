@@ -381,6 +381,72 @@ export function HomeScreen({
               </View>
             </Pressable>
 
+            {/* Compact All-Time Bests Strip (shown once the player has at least 1 win) */}
+            {stats.gamesWon > 0 && (
+              <Pressable
+                onPress={onOpenStats}
+                style={({ pressed }) => [
+                  styles.bestsStrip,
+                  {
+                    backgroundColor: theme.surface,
+                    borderColor: theme.surfaceBorder,
+                    opacity: pressed ? 0.82 : 1,
+                  },
+                ]}
+                accessibilityRole="button"
+                accessibilityLabel="View all-time personal bests and statistics"
+              >
+                <View style={styles.bestsStripHeader}>
+                  <Text style={[styles.bestsStripEyebrow, { color: theme.accent }]}>
+                    ★ ALL-TIME BESTS
+                  </Text>
+                  <Text style={[styles.bestsStripLink, { color: theme.textMuted }]}>
+                    Stats ›
+                  </Text>
+                </View>
+                <View style={styles.bestsMetricsRow}>
+                  <View style={styles.bestMetricCell}>
+                    <Text style={[styles.bestMetricVal, { color: theme.textPrimary }]}>
+                      {stats.highScore > 0 ? stats.highScore : '—'}
+                    </Text>
+                    <Text style={[styles.bestMetricLabel, { color: theme.textMuted }]}>
+                      HIGH SCORE
+                    </Text>
+                  </View>
+                  <View
+                    style={[
+                      styles.bestMetricDivider,
+                      { backgroundColor: theme.surfaceBorder },
+                    ]}
+                  />
+                  <View style={styles.bestMetricCell}>
+                    <Text style={[styles.bestMetricVal, { color: theme.textPrimary }]}>
+                      {stats.bestTimeSeconds !== null
+                        ? formatDuration(stats.bestTimeSeconds)
+                        : '—'}
+                    </Text>
+                    <Text style={[styles.bestMetricLabel, { color: theme.textMuted }]}>
+                      MIN TIME
+                    </Text>
+                  </View>
+                  <View
+                    style={[
+                      styles.bestMetricDivider,
+                      { backgroundColor: theme.surfaceBorder },
+                    ]}
+                  />
+                  <View style={styles.bestMetricCell}>
+                    <Text style={[styles.bestMetricVal, { color: theme.textPrimary }]}>
+                      {stats.fewestMoves !== null ? stats.fewestMoves : '—'}
+                    </Text>
+                    <Text style={[styles.bestMetricLabel, { color: theme.textMuted }]}>
+                      MIN MOVES
+                    </Text>
+                  </View>
+                </View>
+              </Pressable>
+            )}
+
             {/* Classic Shuffle + Stats Row */}
             <View style={styles.splitRow}>
               <Pressable
@@ -611,6 +677,50 @@ const styles = StyleSheet.create({
   splitRow: {
     flexDirection: 'row',
     gap: 12,
+  },
+  bestsStrip: {
+    borderRadius: 16,
+    borderWidth: 1,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+  },
+  bestsStripHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 8,
+  },
+  bestsStripEyebrow: {
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 1,
+  },
+  bestsStripLink: {
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  bestsMetricsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  bestMetricCell: {
+    flex: 1,
+    alignItems: 'center',
+  },
+  bestMetricDivider: {
+    width: StyleSheet.hairlineWidth,
+    height: 24,
+  },
+  bestMetricVal: {
+    fontSize: 16,
+    fontWeight: '900',
+    fontVariant: ['tabular-nums'],
+  },
+  bestMetricLabel: {
+    fontSize: 9,
+    fontWeight: '700',
+    letterSpacing: 0.6,
+    marginTop: 2,
   },
   halfCard: {
     flex: 1,
