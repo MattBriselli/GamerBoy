@@ -148,6 +148,7 @@ export function GameScreen({
   const autoCompleteStallRef = useRef(0);
   const autoCompleteStepRef = useRef(0);
   const autoCompleteTrackedSeedRef = useRef<number | null>(null);
+  const deadlockTrackedSeedRef = useRef<number | null>(null);
   const isBoardTouchActiveRef = useRef(false);
   const autoStackDeferredByTouchRef = useRef(false);
   const autoStackArmedRef = useRef(false);
@@ -602,13 +603,18 @@ export function GameScreen({
     if (isStuck && !prevStuckRef.current) {
       triggerWarningHaptic(hapticsEnabled);
       playCardSound('invalid', soundEnabled);
+      if (deadlockTrackedSeedRef.current !== game.seed) {
+        deadlockTrackedSeedRef.current = game.seed;
+        trackFeatureEvent('gb-solitaire', 'deadlock_detected', 'shown');
+      }
     }
     prevStuckRef.current = isStuck;
-  }, [isStuck, hapticsEnabled, soundEnabled]);
+  }, [isStuck, game.seed, hapticsEnabled, soundEnabled]);
 
   const triggerFreshDeal = (dealFactory: () => GameState) => {
     wonReportedSeedRef.current = null;
     autoCompleteTrackedSeedRef.current = null;
+    deadlockTrackedSeedRef.current = null;
     isBoardTouchActiveRef.current = false;
     autoStackDeferredByTouchRef.current = false;
     autoStackArmedRef.current = false;
@@ -928,9 +934,24 @@ export function GameScreen({
             showNoMovesBanner={showNoMovesBanner}
             showGestureTip={showGestureTip && !game.isWon}
             hintMessage={activeHint?.description ?? null}
-            onNewDealPress={() => setDealMenuVisible(true)}
-            onUndoPress={handleUndo}
-            onRestartDealPress={() => triggerFreshDeal(onReplayCurrentSeed)}
+            onNewDealPress={() => {
+              if (showNoMovesBanner) {
+                trackFeatureEvent('gb-solitaire', 'deadlock_detected', 'new_deal');
+              }
+              setDealMenuVisible(true);
+            }}
+            onUndoPress={() => {
+              if (showNoMovesBanner) {
+                trackFeatureEvent('gb-solitaire', 'deadlock_detected', 'undo');
+              }
+              handleUndo();
+            }}
+            onRestartDealPress={() => {
+              if (showNoMovesBanner) {
+                trackFeatureEvent('gb-solitaire', 'deadlock_detected', 'restart');
+              }
+              triggerFreshDeal(onReplayCurrentSeed);
+            }}
             onDismissNoMoves={() => setDismissedStuckKey(stuckKey)}
             onDismissGestureTip={onDismissGestureTip}
             onAutoCompletePress={() => {

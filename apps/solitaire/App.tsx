@@ -265,6 +265,7 @@ export default function App() {
       cancelReviewPromptTimer();
       setStatsModalTab(tab);
       setStatsModalVisible(true);
+      trackFeatureEvent('gb-solitaire', 'stats_open', tab);
     },
     [cancelReviewPromptTimer]
   );
@@ -788,6 +789,14 @@ export default function App() {
           drawMode: finalGame.drawMode === 3 ? 'draw3' : 'draw1',
           dealType: finalGame.dealType,
         },
+        ...recordsBroken.map(
+          (rec): GamerBoyTelemetryEvent => ({
+            type: 'feature_event',
+            app: 'gb-solitaire',
+            event: 'personal_best',
+            detail: rec.key,
+          })
+        ),
         ...newlyUnlocked.map(
           (badge): GamerBoyTelemetryEvent => ({
             type: 'achievement',

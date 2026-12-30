@@ -171,6 +171,9 @@ test('app telemetry records feature_event and ignores owner gameplay telemetry w
       events: [
         { type: 'feature_event', app: 'gb-solitaire', platform: 'ios', appVersion: '1.0.0', event: 'hint', detail: 'default' },
         { type: 'feature_event', app: 'gb-solitaire', platform: 'ios', appVersion: '1.0.0', event: 'ad_error', detail: 'no_fill' },
+        { type: 'feature_event', app: 'gb-solitaire', platform: 'ios', appVersion: '1.1.0', event: 'stats_open', detail: 'stats' },
+        { type: 'feature_event', app: 'gb-solitaire', platform: 'ios', appVersion: '1.1.0', event: 'personal_best', detail: 'time' },
+        { type: 'feature_event', app: 'gb-solitaire', platform: 'ios', appVersion: '1.1.0', event: 'deadlock_detected', detail: 'shown' },
         { type: 'game_loop', app: 'gb-solitaire', platform: 'ios', event: 'won', isOwner: true },
         { type: 'dau_ping', app: 'gb-solitaire', platform: 'ios', isOwner: true },
       ],
@@ -179,16 +182,22 @@ test('app telemetry records feature_event and ignores owner gameplay telemetry w
   );
   assert.equal(res.status, 202);
   const body = await res.json();
-  assert.equal(body.recorded, 4);
+  assert.equal(body.recorded, 7);
   assert.match(db.calls[0].sql, /INSERT INTO feature_events_daily/);
   assert.equal(db.calls[0].bound[3], '1-0-0');
   assert.equal(db.calls[0].bound[4], 'hint');
   assert.equal(db.calls[1].bound[4], 'ad_error');
   assert.equal(db.calls[1].bound[5], 'no_fill');
-  assert.match(db.calls[2].sql, /INSERT INTO active_user_pings/);
-  assert.equal(db.calls[2].bound[4], 1);
-  assert.match(db.calls[3].sql, /INSERT INTO active_usage_hourly/);
-  assert.equal(db.calls[3].bound[3], 1);
+  assert.equal(db.calls[2].bound[4], 'stats_open');
+  assert.equal(db.calls[2].bound[5], 'stats');
+  assert.equal(db.calls[3].bound[4], 'personal_best');
+  assert.equal(db.calls[3].bound[5], 'time');
+  assert.equal(db.calls[4].bound[4], 'deadlock_detected');
+  assert.equal(db.calls[4].bound[5], 'shown');
+  assert.match(db.calls[5].sql, /INSERT INTO active_user_pings/);
+  assert.equal(db.calls[5].bound[4], 1);
+  assert.match(db.calls[6].sql, /INSERT INTO active_usage_hourly/);
+  assert.equal(db.calls[6].bound[3], 1);
 });
 
 test('feedback endpoint keeps reply contact private in D1 and omits it from public GitHub issue', async () => {
