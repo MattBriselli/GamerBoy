@@ -406,10 +406,22 @@ export function HomeScreen({
                 </View>
                 <View style={styles.bestsMetricsRow}>
                   <View style={styles.bestMetricCell}>
-                    <Text style={[styles.bestMetricVal, { color: theme.textPrimary }]}>
+                    <Text
+                      style={[styles.bestMetricVal, { color: theme.textPrimary }]}
+                      numberOfLines={1}
+                      adjustsFontSizeToFit
+                      minimumFontScale={0.8}
+                      maxFontSizeMultiplier={1.15}
+                    >
                       {stats.highScore > 0 ? stats.highScore : '—'}
                     </Text>
-                    <Text style={[styles.bestMetricLabel, { color: theme.textMuted }]}>
+                    <Text
+                      style={[styles.bestMetricLabel, { color: theme.textMuted }]}
+                      numberOfLines={1}
+                      adjustsFontSizeToFit
+                      minimumFontScale={0.85}
+                      maxFontSizeMultiplier={1.15}
+                    >
                       HIGH SCORE
                     </Text>
                   </View>
@@ -420,12 +432,24 @@ export function HomeScreen({
                     ]}
                   />
                   <View style={styles.bestMetricCell}>
-                    <Text style={[styles.bestMetricVal, { color: theme.textPrimary }]}>
+                    <Text
+                      style={[styles.bestMetricVal, { color: theme.textPrimary }]}
+                      numberOfLines={1}
+                      adjustsFontSizeToFit
+                      minimumFontScale={0.8}
+                      maxFontSizeMultiplier={1.15}
+                    >
                       {stats.bestTimeSeconds !== null
                         ? formatDuration(stats.bestTimeSeconds)
                         : '—'}
                     </Text>
-                    <Text style={[styles.bestMetricLabel, { color: theme.textMuted }]}>
+                    <Text
+                      style={[styles.bestMetricLabel, { color: theme.textMuted }]}
+                      numberOfLines={1}
+                      adjustsFontSizeToFit
+                      minimumFontScale={0.85}
+                      maxFontSizeMultiplier={1.15}
+                    >
                       MIN TIME
                     </Text>
                   </View>
@@ -436,10 +460,22 @@ export function HomeScreen({
                     ]}
                   />
                   <View style={styles.bestMetricCell}>
-                    <Text style={[styles.bestMetricVal, { color: theme.textPrimary }]}>
+                    <Text
+                      style={[styles.bestMetricVal, { color: theme.textPrimary }]}
+                      numberOfLines={1}
+                      adjustsFontSizeToFit
+                      minimumFontScale={0.8}
+                      maxFontSizeMultiplier={1.15}
+                    >
                       {stats.fewestMoves !== null ? stats.fewestMoves : '—'}
                     </Text>
-                    <Text style={[styles.bestMetricLabel, { color: theme.textMuted }]}>
+                    <Text
+                      style={[styles.bestMetricLabel, { color: theme.textMuted }]}
+                      numberOfLines={1}
+                      adjustsFontSizeToFit
+                      minimumFontScale={0.85}
+                      maxFontSizeMultiplier={1.15}
+                    >
                       MIN MOVES
                     </Text>
                   </View>
@@ -485,8 +521,9 @@ export function HomeScreen({
                   Stats &amp; Badges
                 </Text>
                 <Text style={[styles.halfCardSub, { color: theme.textMuted }]}>
-                  {stats.gamesWon} wins • {stats.unlockedAchievements?.length ?? 0}/
-                  {ACHIEVEMENTS.length} badges
+                  {stats.gamesWon} {stats.gamesWon === 1 ? 'win' : 'wins'} •{' '}
+                  {stats.unlockedAchievements?.length ?? 0}/{ACHIEVEMENTS.length}{' '}
+                  badges
                 </Text>
               </Pressable>
             </View>

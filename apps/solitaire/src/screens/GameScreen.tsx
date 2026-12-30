@@ -16,6 +16,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   AppTheme,
+  formatCompactDurationImprovement,
   formatPersonalRecordsShareLine,
   type PersonalRecordHit,
   PersonalRecordPills,
@@ -69,7 +70,6 @@ export interface GameScreenProps {
     highScore: number;
     bestTimeSeconds: number | null;
     fewestMoves: number | null;
-    bestStreak: number;
   };
   newlyUnlockedBadges?: AchievementDef[];
   lastWinRank?: { dailyRank: number; dailyTotal: number } | null;
@@ -136,6 +136,7 @@ export function GameScreen({
   const [elevatedIds, setElevatedIds] = useState<ReadonlySet<string>>(EMPTY_SET);
   const [shakeEvent, setShakeEvent] = useState<{ cardIds: string[]; tick: number } | null>(null);
   const [dismissedStuckKey, setDismissedStuckKey] = useState<string | null>(null);
+  const [winReadyKey, setWinReadyKey] = useState<string | null>(null);
   const [liveSeconds, setLiveSeconds] = useState(game.elapsedSeconds);
   const [isAppActive, setIsAppActive] = useState(AppState.currentState === 'active');
   const [touchResumeTick, setTouchResumeTick] = useState(0);
@@ -314,11 +315,13 @@ export function GameScreen({
     }
   }, [showGestureTip, game.moves, onDismissGestureTip]);
 
-  // Report win once per completed deal
+  const currentWinKey = `${game.seed}:${game.moves}`;
+
+  // Report win once per completed deal; gate Victory modal reveal on winReadyKey so
+  // personalRecords / badges / allTimeBests are already populated on the very first frame.
   useEffect(() => {
-    const winKey = `${game.seed}:${game.moves}`;
-    if (game.isWon && wonReportedSeedRef.current !== winKey) {
-      wonReportedSeedRef.current = winKey;
+    if (game.isWon && wonReportedSeedRef.current !== currentWinKey) {
+      wonReportedSeedRef.current = currentWinKey;
       setIsAutoCompleting(false);
       setUserPaused(false);
       setDealMenuVisible(false);
@@ -326,8 +329,9 @@ export function GameScreen({
       triggerSuccessHaptic(hapticsEnabled);
       playCardSound('victory', soundEnabled);
       onGameWon({ ...game, elapsedSeconds: liveSecondsRef.current });
+      setWinReadyKey(currentWinKey);
     }
-  }, [game.isWon, game, hapticsEnabled, soundEnabled, onGameWon]);
+  }, [game.isWon, currentWinKey, game, hapticsEnabled, soundEnabled, onGameWon]);
 
   // Pause timer and flush elapsed seconds when app backgrounds
   useEffect(() => {
@@ -619,6 +623,7 @@ export function GameScreen({
     setActiveHint(null);
     setShakeEvent(null);
     setDismissedStuckKey(null);
+    setWinReadyKey(null);
     clearElevatedCards();
     playCardSound('deal', soundEnabled);
     const fresh = dealFactory();
@@ -1206,7 +1211,7 @@ export function GameScreen({
 
       {/* Victory Summary Modal */}
       <Modal
-        visible={game.isWon && !dealMenuVisible && !isPaused}
+        visible={game.isWon && winReadyKey === currentWinKey && !dealMenuVisible && !isPaused}
         transparent
         animationType="fade"
         onRequestClose={handleLeaveToMenu}
@@ -1287,12 +1292,17 @@ export function GameScreen({
               const scoreRec = recordMap.get('score');
               const timeRec = recordMap.get('time');
               const movesRec = recordMap.get('moves');
+              const compactTimeDelta =
+                timeRec && timeRec.improvement !== null && timeRec.improvement > 0
+                  ? formatCompactDurationImprovement(timeRec.improvement) || null
+                  : null;
               const statCards = [
                 {
                   key: 'score',
                   label: 'SCORE',
                   value: String(game.score),
                   rec: scoreRec,
+                  compactDelta: scoreRec?.deltaLabel ?? null,
                   bestSub:
                     allTimeBests && allTimeBests.highScore > 0
                       ? `Best ${allTimeBests.highScore}`
@@ -1303,6 +1313,7 @@ export function GameScreen({
                   label: 'TIME',
                   value: formatDuration(liveSeconds),
                   rec: timeRec,
+                  compactDelta: compactTimeDelta,
                   bestSub:
                     allTimeBests && allTimeBests.bestTimeSeconds !== null
                       ? `Best ${formatDuration(allTimeBests.bestTimeSeconds)}`
@@ -1313,6 +1324,7 @@ export function GameScreen({
                   label: 'MOVES',
                   value: String(game.moves),
                   rec: movesRec,
+                  compactDelta: movesRec?.deltaLabel ?? null,
                   bestSub:
                     allTimeBests && allTimeBests.fewestMoves !== null
                       ? `Best ${allTimeBests.fewestMoves}`
@@ -1323,9 +1335,7 @@ export function GameScreen({
                 <View style={styles.victoryStatsRow}>
                   {statCards.map((item) => {
                     const isRecord = Boolean(item.rec);
-                    const subText = item.rec
-                      ? item.rec.deltaLabel ?? 'All-time best'
-                      : item.bestSub;
+                    const subText = item.rec ? item.compactDelta : item.bestSub;
                     return (
                       <View
                         key={item.key}
@@ -1346,6 +1356,8 @@ export function GameScreen({
                             styles.victoryStatLabel,
                             { color: isRecord ? theme.accent : theme.textMuted },
                           ]}
+                          numberOfLines={1}
+                          maxFontSizeMultiplier={1.15}
                         >
                           {item.label}
                         </Text>
@@ -1356,6 +1368,8 @@ export function GameScreen({
                           ]}
                           numberOfLines={1}
                           adjustsFontSizeToFit
+                          minimumFontScale={0.8}
+                          maxFontSizeMultiplier={1.15}
                         >
                           {item.value}
                         </Text>
@@ -1368,6 +1382,7 @@ export function GameScreen({
                             numberOfLines={1}
                             adjustsFontSizeToFit
                             minimumFontScale={0.8}
+                            maxFontSizeMultiplier={1.15}
                           >
                             {item.rec.icon} {item.rec.shortLabel}
                           </Text>
@@ -1385,6 +1400,7 @@ export function GameScreen({
                             numberOfLines={1}
                             adjustsFontSizeToFit
                             minimumFontScale={0.8}
+                            maxFontSizeMultiplier={1.15}
                           >
                             {subText}
                           </Text>
@@ -1669,15 +1685,15 @@ const styles = StyleSheet.create({
   victoryStatsRow: {
     width: '100%',
     flexDirection: 'row',
-    gap: 8,
+    gap: 6,
     marginVertical: 6,
   },
   victoryStatCard: {
     flex: 1,
     alignItems: 'center',
-    justifyContent: 'center',
+    justifyContent: 'flex-start',
     paddingVertical: 11,
-    paddingHorizontal: 6,
+    paddingHorizontal: 4,
     borderRadius: 14,
     borderWidth: 1,
   },

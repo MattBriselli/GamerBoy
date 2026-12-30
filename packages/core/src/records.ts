@@ -55,22 +55,42 @@ export function formatRecordDuration(totalSeconds: number): string {
 
 /** Formats a positive time improvement cleanly (e.g. "14s faster" or "1m 12s faster"). */
 export function formatDurationImprovement(secondsSaved: number): string {
-  const safe =
-    Number.isFinite(secondsSaved) && secondsSaved > 0
-      ? Math.round(secondsSaved)
-      : 0;
-  if (safe <= 0) return '';
+  if (!Number.isFinite(secondsSaved) || secondsSaved <= 0) return '';
+  const safe = Math.round(secondsSaved);
+  if (safe <= 0) return '<1s faster';
   if (safe < 60) return `${safe}s faster`;
   const mins = Math.floor(safe / 60);
   const secs = safe % 60;
   return secs > 0 ? `${mins}m ${secs}s faster` : `${mins}m faster`;
 }
 
-/** Formats a YYYY-MM-DD local date into a compact label like "Dec 29". */
-export function formatShortRecordDate(dateStr: string | null | undefined): string | null {
+/** Compact positive time improvement for narrow stat tiles (e.g. "-14s" or "-1m 12s"). */
+export function formatCompactDurationImprovement(secondsSaved: number): string {
+  if (!Number.isFinite(secondsSaved) || secondsSaved <= 0) return '';
+  const safe = Math.round(secondsSaved);
+  if (safe <= 0) return '-<1s';
+  if (safe < 60) return `-${safe}s`;
+  const mins = Math.floor(safe / 60);
+  const secs = safe % 60;
+  return secs > 0 ? `-${mins}m ${secs}s` : `-${mins}m`;
+}
+
+/** Formats a YYYY-MM-DD local date into a compact label like "Dec 29" (or "Dec 29 '25" for prior years). */
+export function formatShortRecordDate(
+  dateStr: string | null | undefined,
+  referenceYear: number = new Date().getFullYear()
+): string | null {
   if (!dateStr || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return null;
   const [y, m, d] = dateStr.split('-').map(Number);
   if (!y || !m || !d || m < 1 || m > 12 || d < 1 || d > 31) return null;
+  const probe = new Date(y, m - 1, d);
+  if (
+    probe.getFullYear() !== y ||
+    probe.getMonth() !== m - 1 ||
+    probe.getDate() !== d
+  ) {
+    return null;
+  }
   const months = [
     'Jan',
     'Feb',
@@ -85,7 +105,8 @@ export function formatShortRecordDate(dateStr: string | null | undefined): strin
     'Nov',
     'Dec',
   ];
-  return `${months[m - 1]} ${d}`;
+  const base = `${months[m - 1]} ${d}`;
+  return y !== referenceYear ? `${base} '${String(y).slice(-2)}` : base;
 }
 
 /**
@@ -103,19 +124,27 @@ export function evaluatePersonalRecords(
   for (const spec of specs) {
     const val = spec.currentValue;
     if (!Number.isFinite(val)) continue;
-    const minValid = spec.minValid ?? 0;
+    const minValid = spec.minValid ?? (spec.direction === 'higher' ? 1 : 0);
     if (val < minValid) continue;
 
     const rawPrev = spec.previousBest;
     const hasPrior =
       typeof rawPrev === 'number' &&
       Number.isFinite(rawPrev) &&
-      (spec.direction === 'higher' ? rawPrev > 0 : rawPrev >= 0);
+      (spec.direction === 'higher'
+        ? minValid > 0
+          ? rawPrev > 0
+          : rawPrev >= minValid
+        : rawPrev >= minValid);
 
     let isRecord = false;
     let improvement: number | null = null;
 
     if (!hasPrior) {
+      // Never flag a 0-vs-0 tie as a new first record when caller passed numeric 0 with minValid <= 0
+      if (typeof rawPrev === 'number' && Number.isFinite(rawPrev) && val === rawPrev) {
+        continue;
+      }
       isRecord = true;
     } else if (spec.direction === 'higher' && val > (rawPrev as number)) {
       isRecord = true;
@@ -128,14 +157,15 @@ export function evaluatePersonalRecords(
     if (!isRecord) continue;
 
     const formattedValue = spec.formatValue ? spec.formatValue(val) : String(val);
-    const deltaLabel =
-      improvement !== null && improvement > 0
-        ? spec.formatDelta
-          ? spec.formatDelta(improvement)
-          : spec.direction === 'higher'
-          ? `+${improvement}`
-          : `-${improvement}`
-        : null;
+    let deltaLabel: string | null = null;
+    if (improvement !== null && improvement > 0) {
+      const rawDelta = spec.formatDelta
+        ? spec.formatDelta(improvement)
+        : spec.direction === 'higher'
+        ? `+${improvement}`
+        : `-${improvement}`;
+      deltaLabel = rawDelta && rawDelta.trim().length > 0 ? rawDelta : null;
+    }
 
     hits.push({
       key: spec.key,
@@ -157,18 +187,17 @@ export function evaluatePersonalRecords(
 
 /**
  * Formats a concise single-line share summary for broken personal bests.
- * Returns null if no prior record was beaten (or if records is empty).
+ * Returns null if records is empty.
  */
 export function formatPersonalRecordsShareLine(
   hits: PersonalRecordHit[]
 ): string | null {
   if (hits.length === 0) return null;
   const beaten = hits.filter((h) => !h.isFirstRecord);
-  const target = beaten.length > 0 ? beaten : hits;
   if (beaten.length === 0 && hits.length >= 2) {
     return '★ Set my first all-time personal bests!';
   }
-  const summary = target
+  const summary = hits
     .map((h) => `${h.label} (${h.formattedValue})`)
     .join(', ');
   return `★ New All-Time Best: ${summary}`;

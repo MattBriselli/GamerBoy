@@ -94,6 +94,7 @@ export function BoardOverlayControls({
             {canUndo && (
               <Pressable
                 onPress={onUndoPress}
+                hitSlop={4}
                 style={({ pressed }) => [
                   styles.noMovesBtn,
                   {
@@ -103,7 +104,13 @@ export function BoardOverlayControls({
                   },
                 ]}
               >
-                <Text style={[styles.noMovesBtnText, { color: theme.textPrimary }]}>
+                <Text
+                  style={[styles.noMovesBtnText, { color: theme.textPrimary }]}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.85}
+                  maxFontSizeMultiplier={1.15}
+                >
                   ↶ Undo
                 </Text>
               </Pressable>
@@ -111,6 +118,7 @@ export function BoardOverlayControls({
             {onRestartDealPress && (
               <Pressable
                 onPress={onRestartDealPress}
+                hitSlop={4}
                 style={({ pressed }) => [
                   styles.noMovesBtn,
                   {
@@ -120,13 +128,20 @@ export function BoardOverlayControls({
                   },
                 ]}
               >
-                <Text style={[styles.noMovesBtnText, { color: theme.textPrimary }]}>
+                <Text
+                  style={[styles.noMovesBtnText, { color: theme.textPrimary }]}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.85}
+                  maxFontSizeMultiplier={1.15}
+                >
                   ↻ Restart
                 </Text>
               </Pressable>
             )}
             <Pressable
               onPress={onNewDealPress}
+              hitSlop={4}
               style={({ pressed }) => [
                 styles.noMovesBtn,
                 {
@@ -136,7 +151,13 @@ export function BoardOverlayControls({
                 },
               ]}
             >
-              <Text style={[styles.noMovesBtnText, { color: theme.accentText }]}>
+              <Text
+                style={[styles.noMovesBtnText, { color: theme.accentText }]}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.85}
+                maxFontSizeMultiplier={1.15}
+              >
                 ✦ New Game
               </Text>
             </Pressable>
@@ -366,7 +387,7 @@ const styles = StyleSheet.create({
   },
   noMovesBtn: {
     flex: 1,
-    paddingVertical: 7,
+    paddingVertical: 9,
     borderRadius: 9,
     borderWidth: 1,
     alignItems: 'center',

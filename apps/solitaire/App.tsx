@@ -241,7 +241,9 @@ export default function App() {
       if (!next) return;
       statsRef.current = next;
       setStats(next);
-      void saveStats(next);
+      if (hydrationSucceededRef.current) {
+        void saveStats(next);
+      }
     },
     []
   );
@@ -646,7 +648,9 @@ export default function App() {
   const handleGameWon = useCallback(
     (finalGame: GameState) => {
       // Immediately clear persisted active game so force-closing cannot double-count this win
-      void saveActiveGame(null);
+      if (hydrationSucceededRef.current) {
+        void saveActiveGame(null);
+      }
 
       const epochAtWin = statsEpochRef.current;
       const dealSeqAtWin = dealSeqRef.current;
@@ -741,9 +745,11 @@ export default function App() {
             ? finalGame.elapsedSeconds
             : Math.min(prev.bestTimeSeconds, finalGame.elapsedSeconds),
         fewestMoves:
-          prev.fewestMoves === null
-            ? finalGame.moves
-            : Math.min(prev.fewestMoves, finalGame.moves),
+          finalGame.moves >= 1
+            ? prev.fewestMoves === null
+              ? finalGame.moves
+              : Math.min(prev.fewestMoves, finalGame.moves)
+            : prev.fewestMoves,
         highScoreDate: brokenSet.has('score') ? winDate : (prev.highScoreDate ?? null),
         bestTimeDate: brokenSet.has('time') ? winDate : (prev.bestTimeDate ?? null),
         fewestMovesDate: brokenSet.has('moves') ? winDate : (prev.fewestMovesDate ?? null),
@@ -770,7 +776,9 @@ export default function App() {
       };
       statsRef.current = next;
       setStats(next);
-      void saveStats(next);
+      if (hydrationSucceededRef.current) {
+        void saveStats(next);
+      }
 
       const winEvents: GamerBoyTelemetryEvent[] = [
         {
@@ -859,7 +867,12 @@ export default function App() {
     cancelReviewPromptTimer();
     activeGameRef.current = null;
     setActiveGame(null);
-    void saveActiveGame(null);
+    setLastWinRecords([]);
+    setNewlyUnlockedBadges([]);
+    setLastWinRank(null);
+    if (hydrationSucceededRef.current) {
+      void saveActiveGame(null);
+    }
     setRoute('home');
     // Track timer and verify route & modal state so fast navigation never collides on iOS
     victoryLeaderboardTimerRef.current = setTimeout(() => {
@@ -965,7 +978,6 @@ export default function App() {
             highScore: stats.highScore,
             bestTimeSeconds: stats.bestTimeSeconds,
             fewestMoves: stats.fewestMoves,
-            bestStreak: stats.bestStreak,
           }}
           newlyUnlockedBadges={newlyUnlockedBadges}
           lastWinRank={lastWinRank}
@@ -1000,7 +1012,12 @@ export default function App() {
             if (justWon) {
               activeGameRef.current = null;
               setActiveGame(null);
-              void saveActiveGame(null);
+              setLastWinRecords([]);
+              setNewlyUnlockedBadges([]);
+              setLastWinRank(null);
+              if (hydrationSucceededRef.current) {
+                void saveActiveGame(null);
+              }
             }
             setRoute('home');
             const currentStats = statsRef.current;

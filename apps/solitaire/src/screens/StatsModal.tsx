@@ -161,27 +161,29 @@ export function StatsModal({
           {/* Header */}
           <View
             style={[
-              styles.header,
+              styles.headerWrap,
               {
                 backgroundColor: theme.surface,
               },
             ]}
           >
-            <Text style={[styles.headerTitle, { color: theme.textPrimary }]}>
-              {activeTab === 'stats' ? 'Stats & Badges' : 'Settings'}
-            </Text>
-            <Pressable
-              onPress={onClose}
-              hitSlop={8}
-              style={[
-                styles.closeBtn,
-                { backgroundColor: theme.accent },
-              ]}
-            >
-              <Text style={[styles.closeBtnText, { color: theme.accentText }]}>
-                Done
+            <View style={styles.header}>
+              <Text style={[styles.headerTitle, { color: theme.textPrimary }]}>
+                {activeTab === 'stats' ? 'Stats & Badges' : 'Settings'}
               </Text>
-            </Pressable>
+              <Pressable
+                onPress={onClose}
+                hitSlop={8}
+                style={[
+                  styles.closeBtn,
+                  { backgroundColor: theme.accent },
+                ]}
+              >
+                <Text style={[styles.closeBtnText, { color: theme.accentText }]}>
+                  Done
+                </Text>
+              </Pressable>
+            </View>
           </View>
 
           {/* Segmented Tab Switcher */}
@@ -383,13 +385,16 @@ export function StatsModal({
                     label="Best Streak"
                     value={stats.bestStreak > 0 ? String(stats.bestStreak) : '—'}
                     sub={
-                      stats.bestStreak > 0
-                        ? stats.currentStreak === stats.bestStreak &&
-                          stats.currentStreak > 0
+                      stats.bestStreak >= 2
+                        ? stats.currentStreak === stats.bestStreak
                           ? 'Active all-time best!'
                           : bestStreakDate
                           ? `Current ${stats.currentStreak} • ${bestStreakDate}`
                           : `Current streak ${stats.currentStreak}`
+                        : stats.bestStreak === 1
+                        ? stats.currentStreak === 1
+                          ? '1 win — win again!'
+                          : 'Current streak 0'
                         : 'No streak yet'
                     }
                     highlighted={stats.bestStreak >= 2}
@@ -424,7 +429,9 @@ export function StatsModal({
                     value={String(stats.completedDailyDates.length)}
                     sub={
                       dailyStreak.current > 0
-                        ? `${dailyStreak.current}-day streak (best ${dailyStreak.best})`
+                        ? dailyStreak.best > dailyStreak.current
+                          ? `${dailyStreak.current}d streak • Best ${dailyStreak.best}d`
+                          : `${dailyStreak.current}-day streak`
                         : dailyStreak.best > 0
                         ? `Best ${dailyStreak.best}-day streak`
                         : 'No crowns yet'
@@ -1324,15 +1331,30 @@ function StatTile({
             styles.statLabel,
             { color: highlighted ? theme.accent : theme.textMuted },
           ]}
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          minimumFontScale={0.85}
+          maxFontSizeMultiplier={1.2}
         >
           {icon ? `${icon} ` : ''}
           {label}
         </Text>
       </View>
-      <Text style={[styles.statValue, { color: theme.textPrimary }]}>{value}</Text>
+      <Text
+        style={[styles.statValue, { color: theme.textPrimary }]}
+        numberOfLines={1}
+        adjustsFontSizeToFit
+        minimumFontScale={0.8}
+        maxFontSizeMultiplier={1.2}
+      >
+        {value}
+      </Text>
       <Text
         style={[styles.statSub, { color: theme.textSecondary }]}
         numberOfLines={1}
+        adjustsFontSizeToFit
+        minimumFontScale={0.85}
+        maxFontSizeMultiplier={1.2}
       >
         {sub}
       </Text>
@@ -1347,13 +1369,19 @@ const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
   },
+  headerWrap: {
+    width: '100%',
+    paddingHorizontal: 18,
+    paddingTop: 12,
+    paddingBottom: 8,
+  },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 18,
-    paddingTop: 12,
-    paddingBottom: 8,
+    maxWidth: 500,
+    width: '100%',
+    alignSelf: 'center',
   },
   headerTitle: {
     fontSize: 18,

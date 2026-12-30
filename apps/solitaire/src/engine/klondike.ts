@@ -338,7 +338,7 @@ export function undoMove(state: GameState): GameState {
  * Priority:
  *  1. Foundation (if single card from waste or tableau)
  *  2. Non-empty Tableau column
- *  3. Empty Tableau column (for Kings — including base Kings, cycling to the next open column)
+ *  3. Empty Tableau column (for Kings — including base Kings, moving as far left as possible)
  */
 export function findSmartMoveForLocation(
   state: GameSnapshot,
@@ -537,12 +537,17 @@ interface SearchNode {
   tableau: Card[][];
 }
 
+interface BfsQueueItem {
+  node: SearchNode;
+  firstMove?: HintSuggestion;
+}
+
 function cloneSearchNode(node: SearchNode): SearchNode {
   return {
-    stock: node.stock.map(cloneCard),
-    waste: node.waste.map(cloneCard),
-    foundations: node.foundations.map((p) => p.map(cloneCard)),
-    tableau: node.tableau.map((p) => p.map(cloneCard)),
+    stock: [...node.stock],
+    waste: [...node.waste],
+    foundations: node.foundations.map((p) => [...p]),
+    tableau: node.tableau.map((p) => [...p]),
   };
 }
 
@@ -601,19 +606,16 @@ function hasImmediateFaceDownReveal(node: SearchNode): boolean {
   return false;
 }
 
-/**
- * Checks whether at least one viable line exists using ONLY visible information
- * (never peeking at face-down cards).
- *
- * Uses an O(1) fast path for immediate hidden-card reveals, falling back to a bounded
- * visible-only BFS (up to 320 unique canonical states). Returns `true` the instant any
- * reachable line either reveals a face-down card or clears the board, or if the search
- * budget is reached (guaranteeing zero false positives). Returns `false` early as soon
- * as all remaining legal moves—including fraught dead-end waste/foundation plays—are
- * proven to terminate without ever revealing a hidden card or winning.
- */
-export function hasConstructiveMoves(state: GameState): boolean {
-  if (state.isWon) return false;
+interface ConstructiveAnalysis {
+  alive: boolean;
+  firstMove?: HintSuggestion;
+}
+
+function analyzeConstructiveMoves(
+  state: GameState,
+  prettyStack: boolean = false
+): ConstructiveAnalysis {
+  if (state.isWon) return { alive: false };
 
   const root: SearchNode = {
     stock: state.stock,
@@ -622,41 +624,44 @@ export function hasConstructiveMoves(state: GameState): boolean {
     tableau: state.tableau,
   };
 
-  if (isSearchBoardCleared(root)) return true;
-  if (hasImmediateFaceDownReveal(root)) return true;
+  if (isSearchBoardCleared(root)) return { alive: true };
+  if (hasImmediateFaceDownReveal(root)) return { alive: true };
 
   const visited = new Set<string>([canonicalSearchKey(root)]);
-  const queue: SearchNode[] = [root];
+  const queue: BfsQueueItem[] = [{ node: root }];
   let head = 0;
 
-  const tryEnqueue = (next: SearchNode): boolean => {
-    if (isSearchBoardCleared(next)) return true;
+  const tryEnqueue = (
+    next: SearchNode,
+    firstMove?: HintSuggestion
+  ): ConstructiveAnalysis | null => {
+    if (isSearchBoardCleared(next)) return { alive: true, firstMove };
     const key = canonicalSearchKey(next);
-    if (visited.has(key)) return false;
+    if (visited.has(key)) return null;
     visited.add(key);
-    queue.push(next);
-    return false;
+    queue.push({ node: next, firstMove });
+    return null;
   };
 
   while (head < queue.length) {
     if (visited.size >= MAX_DEADLOCK_STATES) {
       // Budget reached without proving deadlock -> conservatively assume alive
-      return true;
+      return { alive: true };
     }
 
-    const cur = queue[head++];
+    const { node: cur, firstMove } = queue[head++];
 
     // 1. Tableau -> Tableau (full face-up run or partial split)
     for (let col = 0; col < 7; col++) {
       const pile = cur.tableau[col];
       if (pile.length === 0) continue;
-      let usedEmptyTarget = false;
 
       for (let startIdx = 0; startIdx < pile.length; startIdx++) {
         const lead = pile[startIdx];
         if (!lead.faceUp) continue;
 
         const revealsFaceDown = startIdx > 0 && !pile[startIdx - 1].faceUp;
+        let usedEmptyTarget = false;
 
         for (let targetCol = 0; targetCol < 7; targetCol++) {
           if (targetCol === col) continue;
@@ -671,14 +676,22 @@ export function hasConstructiveMoves(state: GameState): boolean {
             usedEmptyTarget = true;
           }
 
+          const stepMove: HintSuggestion | undefined =
+            firstMove ?? {
+              from: { zone: 'tableau', index: col, cardIndex: startIdx },
+              to: { zone: 'tableau', index: targetCol },
+              description: `Move ${RANK_LABEL[lead.rank]}${SUIT_SYMBOL[lead.suit]} to Column ${targetCol + 1}`,
+            };
+
           if (revealsFaceDown) {
-            return true;
+            return { alive: true, firstMove: stepMove };
           }
 
           const next = cloneSearchNode(cur);
           const moved = next.tableau[col].splice(startIdx);
           next.tableau[targetCol].push(...moved);
-          if (tryEnqueue(next)) return true;
+          const found = tryEnqueue(next, stepMove);
+          if (found) return found;
         }
       }
     }
@@ -689,28 +702,43 @@ export function hasConstructiveMoves(state: GameState): boolean {
       if (pile.length === 0) continue;
       const top = pile[pile.length - 1];
       if (!top.faceUp) continue;
-      const fIdx = findPreferredFoundationIndex(top, cur.foundations);
+      const fIdx = findPreferredFoundationIndex(top, cur.foundations, prettyStack);
       if (fIdx === null) continue;
 
+      const stepMove: HintSuggestion | undefined =
+        firstMove ?? {
+          from: { zone: 'tableau', index: col, cardIndex: pile.length - 1 },
+          to: { zone: 'foundation', index: fIdx },
+          description: `Move ${RANK_LABEL[top.rank]}${SUIT_SYMBOL[top.suit]} to Foundation`,
+        };
+
       if (pile.length >= 2 && !pile[pile.length - 2].faceUp) {
-        return true;
+        return { alive: true, firstMove: stepMove };
       }
 
       const next = cloneSearchNode(cur);
       const popped = next.tableau[col].pop()!;
       next.foundations[fIdx].push(popped);
-      if (tryEnqueue(next)) return true;
+      const found = tryEnqueue(next, stepMove);
+      if (found) return found;
     }
 
     // 3. Waste top -> Foundation and Tableau
     if (cur.waste.length > 0) {
       const topWaste = cur.waste[cur.waste.length - 1];
 
-      const fIdx = findPreferredFoundationIndex(topWaste, cur.foundations);
+      const fIdx = findPreferredFoundationIndex(topWaste, cur.foundations, prettyStack);
       if (fIdx !== null) {
+        const stepMove: HintSuggestion | undefined =
+          firstMove ?? {
+            from: { zone: 'waste' },
+            to: { zone: 'foundation', index: fIdx },
+            description: `Move ${RANK_LABEL[topWaste.rank]}${SUIT_SYMBOL[topWaste.suit]} from Waste to Foundation`,
+          };
         const next = cloneSearchNode(cur);
         next.foundations[fIdx].push(next.waste.pop()!);
-        if (tryEnqueue(next)) return true;
+        const found = tryEnqueue(next, stepMove);
+        if (found) return found;
       }
 
       let usedEmptyTarget = false;
@@ -721,30 +749,44 @@ export function hasConstructiveMoves(state: GameState): boolean {
           if (usedEmptyTarget) continue;
           usedEmptyTarget = true;
         }
+        const stepMove: HintSuggestion | undefined =
+          firstMove ?? {
+            from: { zone: 'waste' },
+            to: { zone: 'tableau', index: targetCol },
+            description: `Play ${RANK_LABEL[topWaste.rank]}${SUIT_SYMBOL[topWaste.suit]} from Waste to Column ${targetCol + 1}`,
+          };
         const next = cloneSearchNode(cur);
         next.tableau[targetCol].push(next.waste.pop()!);
-        if (tryEnqueue(next)) return true;
+        const found = tryEnqueue(next, stepMove);
+        if (found) return found;
       }
     }
 
     // 4. Stock draw or Waste recycle (exact Draw 1 / Draw 3 parity)
     if (cur.stock.length > 0 || cur.waste.length > 0) {
+      const isDraw = cur.stock.length > 0;
+      const stepMove: HintSuggestion | undefined =
+        firstMove ?? {
+          from: { zone: 'stock' },
+          description: isDraw
+            ? 'Tap the Stock deck to draw more cards'
+            : 'Tap the empty Stock slot to recycle the Waste pile',
+        };
       const next = cloneSearchNode(cur);
-      if (next.stock.length > 0) {
+      if (isDraw) {
         const count = Math.min(state.drawMode, next.stock.length);
         for (let i = 0; i < count; i++) {
           const c = next.stock.pop()!;
-          c.faceUp = true;
-          next.waste.push(c);
+          next.waste.push({ ...c, faceUp: true });
         }
       } else {
         while (next.waste.length > 0) {
           const c = next.waste.pop()!;
-          c.faceUp = false;
-          next.stock.push(c);
+          next.stock.push({ ...c, faceUp: false });
         }
       }
-      if (tryEnqueue(next)) return true;
+      const found = tryEnqueue(next, stepMove);
+      if (found) return found;
     }
 
     // 5. Foundation -> Tableau pull (only rank >= 3 can ever host a lower-rank consumer)
@@ -762,14 +804,36 @@ export function hasConstructiveMoves(state: GameState): boolean {
           if (usedEmptyTarget) continue;
           usedEmptyTarget = true;
         }
+        const stepMove: HintSuggestion | undefined =
+          firstMove ?? {
+            from: { zone: 'foundation', index: f },
+            to: { zone: 'tableau', index: targetCol },
+            description: `Pull ${RANK_LABEL[top.rank]}${SUIT_SYMBOL[top.suit]} from Foundation to Column ${targetCol + 1}`,
+          };
         const next = cloneSearchNode(cur);
         next.tableau[targetCol].push(next.foundations[f].pop()!);
-        if (tryEnqueue(next)) return true;
+        const found = tryEnqueue(next, stepMove);
+        if (found) return found;
       }
     }
   }
 
-  return false;
+  return { alive: false };
+}
+
+/**
+ * Checks whether at least one viable line exists using ONLY visible information
+ * (never peeking at face-down cards).
+ *
+ * Uses an O(1) fast path for immediate hidden-card reveals, falling back to a bounded
+ * visible-only BFS (up to 320 unique canonical states). Returns `true` the instant any
+ * reachable line either reveals a face-down card or clears the board, or if the search
+ * budget is reached (guaranteeing zero false positives). Returns `false` early as soon
+ * as all remaining legal moves—including fraught dead-end waste/foundation plays—are
+ * proven to terminate without ever revealing a hidden card or winning.
+ */
+export function hasConstructiveMoves(state: GameState): boolean {
+  return analyzeConstructiveMoves(state).alive;
 }
 
 /**
@@ -782,7 +846,8 @@ export function findHint(
   prettyStack: boolean = false
 ): HintSuggestion | null {
   if (state.isWon) return null;
-  if (!hasConstructiveMoves(state)) return null;
+  const analysis = analyzeConstructiveMoves(state, prettyStack);
+  if (!analysis.alive) return null;
 
   // 1. Top of Waste -> Foundation
   if (state.waste.length > 0) {
@@ -923,6 +988,11 @@ export function findHint(
       to: foundationPull.to,
       description: `Pull ${RANK_LABEL[foundationPull.card.rank]}${SUIT_SYMBOL[foundationPull.card.suit]} from Foundation to Column ${foundationPull.targetCol + 1}`,
     };
+  }
+
+  // 8. Multi-step constructive fallback from BFS so Hint and deadlock detection never disagree
+  if (analysis.firstMove) {
+    return analysis.firstMove;
   }
 
   return null;

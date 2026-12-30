@@ -44,6 +44,7 @@ import {
 } from '../../../packages/core/src/handleGenerator';
 import {
   evaluatePersonalRecords,
+  formatCompactDurationImprovement,
   formatDurationImprovement,
   formatPersonalRecordsShareLine,
   formatRecordDuration,
@@ -1051,11 +1052,90 @@ runTest('Personal Records engine detects all-time highs, min time, min moves, an
   expect(tieWin.length === 0, 'tied metrics do not trigger false new records');
   expect(formatPersonalRecordsShareLine(tieWin) === null, 'empty records produce null share line');
 
-  // 4. Formatting helpers
+  // 4. Formatting helpers & edge cases
   expect(formatDurationImprovement(75) === '1m 15s faster', 'formats >=60s improvement cleanly');
   expect(formatDurationImprovement(60) === '1m faster', 'formats exact minute improvement cleanly');
-  expect(formatShortRecordDate('2026-12-29') === 'Dec 29', 'formats YYYY-MM-DD as Dec 29');
+  expect(formatDurationImprovement(0.3) === '<1s faster', 'sub-second positive improvement does not return empty string');
+  expect(formatCompactDurationImprovement(75) === '-1m 15s', 'compact duration improvement formats cleanly');
+  expect(formatCompactDurationImprovement(14) === '-14s', 'compact seconds improvement formats cleanly');
+  expect(formatShortRecordDate('2026-12-29', 2026) === 'Dec 29', 'formats same-year YYYY-MM-DD as Dec 29');
+  expect(formatShortRecordDate('2025-12-29', 2026) === "Dec 29 '25", 'appends short year for prior-year record dates');
+  expect(formatShortRecordDate('2026-02-31', 2026) === null, 'rejects impossible calendar dates like Feb 31');
   expect(formatShortRecordDate('bad-date') === null, 'rejects malformed dates');
+
+  // 5. Defensive 0-value & corrupted prior-value edge cases
+  const zeroTieHigher = evaluatePersonalRecords([
+    { key: 'score', label: 'High Score', icon: '★', direction: 'higher', previousBest: 0, currentValue: 0, minValid: 0 },
+  ]);
+  expect(zeroTieHigher.length === 0, '0-vs-0 tie does not falsely trigger a first record');
+
+  const corruptedZeroLower = evaluatePersonalRecords([
+    { key: 'moves', label: 'Fewest Moves', icon: '🎯', direction: 'lower', previousBest: 0, currentValue: 74, minValid: 1 },
+  ]);
+  expect(
+    corruptedZeroLower.length === 1 && corruptedZeroLower[0].isFirstRecord && corruptedZeroLower[0].newValue === 74,
+    'corrupted previousBest=0 below minValid=1 does not lock out lower-is-better records'
+  );
+
+  const emptyDeltaNormalized = evaluatePersonalRecords([
+    {
+      key: 'custom',
+      label: 'Custom',
+      icon: '★',
+      direction: 'higher',
+      previousBest: 10,
+      currentValue: 12,
+      formatDelta: () => '   ',
+    },
+  ]);
+  expect(emptyDeltaNormalized[0]?.deltaLabel === null, 'blank formatDelta normalizes to null');
+
+  // 6. Mixed beaten + first-record hits stay aligned in share line
+  const mixedHits = evaluatePersonalRecords([
+    { key: 'time', label: 'Fastest Time', icon: '⚡', direction: 'lower', previousBest: 100, currentValue: 90, formatValue: formatRecordDuration },
+    { key: 'combo', label: 'Best Combo', icon: '🔥', direction: 'higher', previousBest: null, currentValue: 5 },
+  ]);
+  expect(
+    formatPersonalRecordsShareLine(mixedHits) === '★ New All-Time Best: Fastest Time (01:30), Best Combo (5)',
+    'share line includes both beaten and newly-established metrics consistently with PersonalRecordPills'
+  );
+});
+
+runTest('findHint falls back to multi-step BFS constructive line so Hint and deadlock detection stay aligned', () => {
+  const mk = (suit: Card['suit'], rank: Card['rank'], faceUp = true): Card => ({
+    id: `${suit}-${rank}`,
+    suit,
+    rank,
+    color: suit === 'hearts' || suit === 'diamonds' ? 'red' : 'black',
+    faceUp,
+  });
+  // Board where a 2-step move (pull 3♠ from Foundation onto 4♥, then move 2♦ onto 3♠ to reveal hidden card)
+  // is constructive — 1-ply heuristics don't see moving a tableau card onto a newly pulled Foundation card,
+  // but BFS proves the line and findHint suggests step 1 instead of returning null.
+  const base = dealKlondike({ seed: 1, drawMode: 1, dealType: 'standard' });
+  const multiStepBoard: GameState = {
+    ...base,
+    stock: [],
+    waste: [],
+    foundations: [
+      [mk('spades', 1), mk('spades', 2), mk('spades', 3)],
+      [mk('hearts', 1)],
+      [],
+      [],
+    ],
+    tableau: [
+      [mk('clubs', 9, false), mk('diamonds', 2, true)],
+      [mk('hearts', 4, true)],
+      [],
+      [],
+      [],
+      [],
+      [],
+    ],
+  };
+  expect(hasConstructiveMoves(multiStepBoard) === true, 'BFS detects 2-step Foundation pull + reveal line');
+  const hint = findHint(multiStepBoard, false);
+  expect(hint !== null, 'findHint returns a constructive step instead of null when BFS proves a line');
 });
 
 // Execute all tests

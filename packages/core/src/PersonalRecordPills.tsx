@@ -38,7 +38,13 @@ export function PersonalRecordPills({
             },
           ]}
         >
-          <Text style={[styles.pillText, { color: theme.accent }]}>
+          <Text
+            style={[styles.pillText, { color: theme.accent }]}
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.82}
+            maxFontSizeMultiplier={1.15}
+          >
             ★ ALL-TIME BESTS SET
           </Text>
         </View>
@@ -59,9 +65,16 @@ export function PersonalRecordPills({
             },
           ]}
         >
-          <Text style={[styles.pillText, { color: theme.accent }]}>
-            {rec.icon} NEW {rec.label.toUpperCase()}
-            {rec.deltaLabel ? ` · ${rec.deltaLabel}` : ''}
+          <Text
+            style={[styles.pillText, { color: theme.accent }]}
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.82}
+            maxFontSizeMultiplier={1.15}
+          >
+            {rec.deltaLabel
+              ? `${rec.icon} ${rec.label.toUpperCase()} · ${rec.deltaLabel}`
+              : `${rec.icon} NEW ${rec.label.toUpperCase()}`}
           </Text>
         </View>
       ))}
@@ -71,13 +84,15 @@ export function PersonalRecordPills({
 
 const styles = StyleSheet.create({
   wrap: {
+    width: '100%',
     flexDirection: 'row',
     flexWrap: 'wrap',
     justifyContent: 'center',
     gap: 6,
   },
   pill: {
-    paddingHorizontal: 11,
+    maxWidth: '100%',
+    paddingHorizontal: 10,
     paddingVertical: 4,
     borderRadius: 999,
     borderWidth: 1,
@@ -85,6 +100,7 @@ const styles = StyleSheet.create({
   pillText: {
     fontSize: 11,
     fontWeight: '800',
-    letterSpacing: 0.5,
+    letterSpacing: 0.3,
+    textAlign: 'center',
   },
 });
