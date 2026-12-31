@@ -7,6 +7,9 @@
  *   node scripts/asc.mjs status [--app 6843199668]
  *   node scripts/asc.mjs cancel-review --submission <submissionId>
  *   node scripts/asc.mjs prepare --version 1.1.0 --build 10 [--whats-new "..."] [--update-version-id <id>] [--app 6843199668]
+ *   node scripts/asc.mjs metadata --version-id <versionId> [--promo "..."] [--description "..."] [--description-file <path>] [--keywords "..."] [--whats-new "..."] [--locale en-US]
+ *   node scripts/asc.mjs screenshots --version-id <versionId> --display-type <APP_IPHONE_61|APP_IPHONE_67|APP_IPAD_PRO_3GEN_129> --dir <folder> [--locale en-US]
+ *   node scripts/asc.mjs list-screenshots --version-id <versionId> [--locale en-US]
  *   node scripts/asc.mjs submit --version-id <versionId> [--app 6843199668]
  */
 import crypto from 'node:crypto';
@@ -287,6 +290,205 @@ async function cmdPrepare(token, appId, flags) {
   console.log(`\nPrepared versionId=${versionId}`);
 }
 
+async function resolveLocalization(token, versionId, locale = 'en-US') {
+  const locs = await ascFetch(
+    token,
+    'GET',
+    `/appStoreVersions/${versionId}/appStoreVersionLocalizations`
+  );
+  const match =
+    (locs.data || []).find((l) => l.attributes.locale === locale) ||
+    locs.data?.[0];
+  if (!match) {
+    throw new Error(`No localization found for version ${versionId}`);
+  }
+  return match;
+}
+
+async function cmdMetadata(token, flags) {
+  const versionId = flags['version-id'];
+  if (!versionId) throw new Error('--version-id <versionId> is required');
+  const loc = await resolveLocalization(token, versionId, flags.locale || 'en-US');
+
+  const attributes = {};
+  if (flags.promo !== undefined) attributes.promotionalText = flags.promo;
+  if (flags.description !== undefined) attributes.description = flags.description;
+  if (flags['description-file']) {
+    attributes.description = fs.readFileSync(flags['description-file'], 'utf8').trim();
+  }
+  if (flags.keywords !== undefined) attributes.keywords = flags.keywords;
+  if (flags['whats-new'] !== undefined) attributes.whatsNew = flags['whats-new'];
+
+  if (Object.keys(attributes).length === 0) {
+    throw new Error('Provide at least one of --promo, --description, --description-file, --keywords, --whats-new');
+  }
+
+  await ascFetch(token, 'PATCH', `/appStoreVersionLocalizations/${loc.id}`, {
+    data: {
+      type: 'appStoreVersionLocalizations',
+      id: loc.id,
+      attributes,
+    },
+  });
+  console.log(
+    `Updated ${Object.keys(attributes).join(', ')} on localization ${loc.attributes.locale} (${loc.id})`
+  );
+}
+
+async function cmdListScreenshots(token, flags) {
+  const versionId = flags['version-id'];
+  if (!versionId) throw new Error('--version-id <versionId> is required');
+  const loc = await resolveLocalization(token, versionId, flags.locale || 'en-US');
+  const sets = await ascFetch(
+    token,
+    'GET',
+    `/appStoreVersionLocalizations/${loc.id}/appScreenshotSets?include=appScreenshots`
+  );
+  const inc = new Map((sets.included || []).map((x) => [x.id, x]));
+  console.log(`\nScreenshots for version=${versionId} (${loc.attributes.locale}):`);
+  for (const s of sets.data || []) {
+    const refs = s.relationships?.appScreenshots?.data || [];
+    console.log(`  • ${s.attributes.screenshotDisplayType} (${refs.length} files) [setId=${s.id}]`);
+    for (const r of refs) {
+      const sh = inc.get(r.id);
+      const dims = sh?.attributes?.imageAsset
+        ? `${sh.attributes.imageAsset.width}x${sh.attributes.imageAsset.height}`
+        : 'processing';
+      const state = sh?.attributes?.assetDeliveryState?.state || '?';
+      console.log(`      - ${sh?.attributes?.fileName} | ${dims} | ${state}`);
+    }
+  }
+}
+
+async function cmdScreenshots(token, flags) {
+  const versionId = flags['version-id'];
+  const displayType = flags['display-type'];
+  const dir = flags.dir;
+  if (!versionId) throw new Error('--version-id <versionId> is required');
+  if (!displayType) throw new Error('--display-type <APP_IPHONE_61|...> is required');
+  if (!dir || !fs.existsSync(dir)) throw new Error(`--dir not found: ${dir}`);
+
+  const files = fs
+    .readdirSync(dir)
+    .filter((f) => /\.(png|jpe?g)$/i.test(f))
+    .sort()
+    .slice(0, 10);
+  if (files.length === 0) {
+    throw new Error(`No PNG/JPEG files found in ${dir}`);
+  }
+
+  const loc = await resolveLocalization(token, versionId, flags.locale || 'en-US');
+  const setsRes = await ascFetch(
+    token,
+    'GET',
+    `/appStoreVersionLocalizations/${loc.id}/appScreenshotSets?include=appScreenshots`
+  );
+
+  let set = (setsRes.data || []).find(
+    (s) => s.attributes.screenshotDisplayType === displayType
+  );
+
+  if (!set) {
+    const created = await ascFetch(token, 'POST', '/appScreenshotSets', {
+      data: {
+        type: 'appScreenshotSets',
+        attributes: { screenshotDisplayType: displayType },
+        relationships: {
+          appStoreVersionLocalization: {
+            data: { type: 'appStoreVersionLocalizations', id: loc.id },
+          },
+        },
+      },
+    });
+    set = created.data;
+    console.log(`Created screenshot set ${displayType} (${set.id})`);
+  } else {
+    const existingRefs = set.relationships?.appScreenshots?.data || [];
+    if (existingRefs.length > 0) {
+      console.log(
+        `Deleting ${existingRefs.length} existing screenshot(s) from ${displayType} (${set.id})...`
+      );
+      for (const ref of existingRefs) {
+        await ascFetch(token, 'DELETE', `/appScreenshots/${ref.id}`);
+      }
+    }
+  }
+
+  const uploadedIds = [];
+  for (const fileName of files) {
+    const filePath = path.join(dir, fileName);
+    const bytes = fs.readFileSync(filePath);
+    const md5 = crypto.createHash('md5').update(bytes).digest('hex');
+
+    // 1. Reserve screenshot slot
+    const reserved = await ascFetch(token, 'POST', '/appScreenshots', {
+      data: {
+        type: 'appScreenshots',
+        attributes: {
+          fileName,
+          fileSize: bytes.length,
+        },
+        relationships: {
+          appScreenshotSet: {
+            data: { type: 'appScreenshotSets', id: set.id },
+          },
+        },
+      },
+    });
+
+    const shotId = reserved.data.id;
+    const ops = reserved.data.attributes.uploadOperations || [];
+
+    // 2. Upload binary chunk(s)
+    for (const op of ops) {
+      const slice = bytes.subarray(op.offset, op.offset + op.length);
+      const headers = {};
+      for (const h of op.requestHeaders || []) {
+        headers[h.name] = h.value;
+      }
+      const putRes = await fetch(op.url, {
+        method: op.method || 'PUT',
+        headers,
+        body: slice,
+      });
+      if (!putRes.ok) {
+        const body = await putRes.text();
+        throw new Error(
+          `Upload chunk failed for ${fileName} (${putRes.status}): ${body}`
+        );
+      }
+    }
+
+    // 3. Commit upload with MD5 checksum
+    await ascFetch(token, 'PATCH', `/appScreenshots/${shotId}`, {
+      data: {
+        type: 'appScreenshots',
+        id: shotId,
+        attributes: {
+          uploaded: true,
+          sourceFileChecksum: md5,
+        },
+      },
+    });
+
+    uploadedIds.push(shotId);
+    console.log(`  ✓ Uploaded ${fileName} (${bytes.length} bytes) -> ${shotId}`);
+  }
+
+  // Enforce deterministic display order
+  await ascFetch(
+    token,
+    'PATCH',
+    `/appScreenshotSets/${set.id}/relationships/appScreenshots`,
+    {
+      data: uploadedIds.map((id) => ({ type: 'appScreenshots', id })),
+    }
+  );
+  console.log(
+    `Completed ${displayType}: ${uploadedIds.length} screenshots ordered on set ${set.id}`
+  );
+}
+
 async function cmdSubmit(token, appId, versionId) {
   if (!versionId) throw new Error('--version-id <versionId> is required');
 
@@ -370,6 +572,12 @@ async function main() {
     await cmdCancelReview(token, flags.submission);
   } else if (cmd === 'prepare') {
     await cmdPrepare(token, appId, flags);
+  } else if (cmd === 'metadata') {
+    await cmdMetadata(token, flags);
+  } else if (cmd === 'screenshots') {
+    await cmdScreenshots(token, flags);
+  } else if (cmd === 'list-screenshots') {
+    await cmdListScreenshots(token, flags);
   } else if (cmd === 'submit') {
     await cmdSubmit(token, appId, flags['version-id']);
   } else {
