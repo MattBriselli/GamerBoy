@@ -1,6 +1,6 @@
 {
   "name": "@gamerboy/solitaire",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "main": "index.ts",
   "private": true,
   "dependencies": {
@@ -35,6 +35,7 @@
     "testflight:cloud": "npx eas-cli@latest build --platform ios --profile production --auto-submit",
     "ota": "npx eas-cli@latest update --channel production --environment production",
     "typecheck": "tsc --noEmit",
-    "test": "tsc -p tsconfig.test.json && mkdir -p /tmp/gamerboy-tests/node_modules/@gamerboy && ln -sfn /tmp/gamerboy-tests/packages/core/src /tmp/gamerboy-tests/node_modules/@gamerboy/core && ln -sfn /tmp/gamerboy-tests/packages/card-kit/src /tmp/gamerboy-tests/node_modules/@gamerboy/card-kit && node /tmp/gamerboy-tests/apps/solitaire/tests/engine.test.js"
+    "test": "tsc -p tsconfig.test.json && mkdir -p /tmp/gamerboy-tests/node_modules/@gamerboy && ln -sfn /tmp/gamerboy-tests/packages/core/src /tmp/gamerboy-tests/node_modules/@gamerboy/core && ln -sfn /tmp/gamerboy-tests/packages/card-kit/src /tmp/gamerboy-tests/node_modules/@gamerboy/card-kit && node /tmp/gamerboy-tests/apps/solitaire/tests/engine.test.js",
+    "lint": "expo lint"
   }
 }
