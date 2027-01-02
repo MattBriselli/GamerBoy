@@ -11,8 +11,13 @@ on:
 jobs:
   build-ios:
     name: Build & Submit GB Solitaire iOS (0 EAS cloud credits)
-    runs-on: macos-latest
+    # Use GitHub's Xcode-versioned Apple Silicon runner (NOT macos-latest, which lags 1 major Xcode version behind).
+    # Apple's annual April SDK mandate requires iOS 27 SDK (Xcode 27+) starting April 2027 (ITMS-90725).
+    # Bump to xcode-28 + MIN_IOS_SDK_MAJOR=28 once Xcode 28 GA runner is available.
+    runs-on: xcode-27
     timeout-minutes: 45
+    env:
+      MIN_IOS_SDK_MAJOR: "27"
 
     steps:
       - name: Verify EXPO_TOKEN secret
@@ -32,6 +37,51 @@ jobs:
         with:
           node-version: 22
           cache: npm
+
+      - name: Select & verify Xcode / iOS SDK
+        run: |
+          echo "Installed Xcode bundles:"
+          ls -la /Applications | grep -i xcode || true
+
+          BEST_XCODE=$(node -e '
+            const fs = require("fs");
+            const entries = fs.readdirSync("/Applications")
+              .map((name) => {
+                const m = /^Xcode_(\d+(?:\.\d+)*)\.app$/.exec(name);
+                if (!m) return null;
+                return { name, parts: m[1].split(".").map(Number) };
+              })
+              .filter(Boolean)
+              .sort((a, b) => {
+                const len = Math.max(a.parts.length, b.parts.length);
+                for (let i = 0; i < len; i++) {
+                  const diff = (a.parts[i] || 0) - (b.parts[i] || 0);
+                  if (diff !== 0) return diff;
+                }
+                return 0;
+              });
+            if (entries.length > 0) {
+              process.stdout.write("/Applications/" + entries[entries.length - 1].name);
+            }
+          ')
+
+          if [ -n "$BEST_XCODE" ]; then
+            echo "Selecting latest stable Xcode: $BEST_XCODE"
+            sudo xcode-select -s "$BEST_XCODE/Contents/Developer"
+          fi
+
+          echo "Active developer dir: $(xcode-select -p)"
+          xcodebuild -version
+          xcodebuild -showsdks | grep -i iphoneos || true
+
+          IOS_SDK_VERSION=$(xcrun --sdk iphoneos --show-sdk-version)
+          IOS_SDK_MAJOR="${IOS_SDK_VERSION%%.*}"
+          echo "Active iOS SDK: ${IOS_SDK_VERSION} (minimum required: ${MIN_IOS_SDK_MAJOR}.0)"
+
+          if [ -z "$IOS_SDK_MAJOR" ] || [ "$IOS_SDK_MAJOR" -lt "$MIN_IOS_SDK_MAJOR" ]; then
+            echo "::error::ITMS-90725 guard failed — active iOS SDK is ${IOS_SDK_VERSION}, which is below required iOS ${MIN_IOS_SDK_MAJOR} SDK. Update runs-on in .github/workflows/ios-testflight.yml."
+            exit 1
+          fi
 
       - name: Setup EAS CLI
         uses: expo/expo-github-action@v8
